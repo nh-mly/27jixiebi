@@ -1,5 +1,9 @@
 # CAN 路径：用 DM-USB2FDCAN 读电机角度
 
+> **新电机（J0～J6）以 [七电机只读采集](七电机只读采集.md) 为准。**
+> `read_angle.py --all` 现在读取 `config/motors.json` 中的七台混合型号电机；
+> 主动查询先核对量程，不支持旧六轴 `--gravity`。下文六轴控制/视图是旧硬件记录。
+
 这块适配器（`34b7:6877`，`/dev/ttyACM0`）的 USB 侧协议是达妙私有的，**旧 USB2CAN 帧格式
 （`55 AA ...`）实测零响应**，所以走达妙官方 SDK：SDK 自己拆帧，我们只读结果。
 
@@ -57,8 +61,9 @@ sudo udevadm control --reload-rules && sudo udevadm trigger
 | `--query` 也没回 | CANH/CANL 接反、电机没供电、电机 ID 不是 1、终端电阻缺失 |
 | 角度一直是 0 | 电机没使能 / 编码器没校准；读的是状态帧不是指令 |
 
-CAN 波特率由适配器自己保存（上次用 DMTool 配的值），`motorbridge` 的 `from_dm_device`
-没有波特率参数。如果不确定，用 DMTool 连一次设成 **1 Mbps / 经典 CAN**。
+当前 vendored `motorbridge` 0.6.1 的 `from_dm_device` 虽没有 Python 波特率参数，
+其底层初始化会使能适配器通道，并设置 CAN 标称 **1 Mbps**、FD 数据段 **5 Mbps**；
+电机查询帧使用经典 CAN。电机侧波特率必须匹配 1 Mbps，不能假定程序会保留适配器原设置。
 
 ## 直接跑固件的重力补偿（会真的出力）
 

@@ -1,0 +1,172 @@
+{
+  "schema_version": 1,
+  "robot": "arm_v7",
+  "calibration_date": "2026-12-04",
+  "package_date": "2026-12-05",
+  "timezone": "Asia/Shanghai",
+  "status": "provisional_software_reference_and_position_signs",
+  "angle_unit": "rad",
+  "joint_order": [
+    "J0",
+    "J1",
+    "J2",
+    "J3",
+    "J4",
+    "J5"
+  ],
+  "model_joint_order": [
+    "joint1",
+    "joint2",
+    "joint3",
+    "joint4",
+    "joint5",
+    "joint6"
+  ],
+  "formula": "q_urdf[i] = position_sign[i] * (encoder_rad[i] - encoder_zero_rad[i])",
+  "angle_scale": [
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0,
+    1.0
+  ],
+  "scale_calibration": "not_measured; retain 1 rad per rad; hand-estimated 90-degree motions were not used to fit scale",
+  "reference_model_q_rad": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "encoder_zero_rad": [
+    -0.95312,
+    2.17727,
+    2.66442,
+    0.83982,
+    0.83753,
+    -2.64382
+  ],
+  "position_sign": [
+    -1,
+    -1,
+    -1,
+    -1,
+    1,
+    1
+  ],
+  "torque_sign": null,
+  "torque_direction_status": "not_tested",
+  "zero_written_to_motor": false,
+  "motor_persistent_parameters_modified": false,
+  "reference_image": "reference/arm_v7_zero_pose.png",
+  "zero_evidence": "evidence/00_zero_pose_candidate.txt",
+  "zero_quality": "User accepted these candidate readings as provisional. J2 drifted about 0.70 degrees and J1 about 0.15 degrees during that run. Pose visually matched approximately; precision alignment/repeatability not established.",
+  "position_direction_quality": "J0/J1/J2/J4/J5 retain the original provisional signs. J3 corrected from +1 to -1 after the user observed real motion opposite the live URDF display. Recheck corrected live motion before torque output.",
+  "joints": [
+    {
+      "joint": "J0",
+      "urdf_joint": "joint1",
+      "model": "8009",
+      "can_id": "0x00",
+      "feedback_id": "0x10",
+      "encoder_zero_rad": -0.95312,
+      "position_sign": -1,
+      "positive_model_motion": "从正上方向下看，底座顺时针转动。",
+      "direction_evidence": "evidence/01_J0_direction.txt"
+    },
+    {
+      "joint": "J1",
+      "urdf_joint": "joint2",
+      "model": "10010L",
+      "can_id": "0x01",
+      "feedback_id": "0x11",
+      "encoder_zero_rad": 2.17727,
+      "position_sign": -1,
+      "positive_model_motion": "参考零位下，肩部向后倾：肘部朝原夹爪伸出方向的反方向移动。",
+      "direction_evidence": "evidence/02_J1_direction.txt"
+    },
+    {
+      "joint": "J2",
+      "urdf_joint": "joint3",
+      "model": "10010",
+      "can_id": "0x02",
+      "feedback_id": "0x12",
+      "encoder_zero_rad": 2.66442,
+      "position_sign": -1,
+      "positive_model_motion": "参考零位下，保持肩部不动，肘部带动前臂末端向下转。",
+      "direction_evidence": "evidence/03_J2_direction.txt"
+    },
+    {
+      "joint": "J3",
+      "urdf_joint": "joint4",
+      "model": "4340P",
+      "can_id": "0x03",
+      "feedback_id": "0x13",
+      "encoder_zero_rad": 0.83982,
+      "position_sign": -1,
+      "positive_model_motion": "参考零位下，从夹爪前端朝肘部看，前臂滚转顺时针。",
+      "direction_evidence": "evidence/04_J3_direction.txt",
+      "direction_verification": "user_reported_reverse_motion_in_live_view; corrected mapping; physical recheck pending",
+      "direction_evidence_note": "Original log documents encoder change only. Its previous encoder-to-model sign inference is superseded by the later user observation recorded in revision_history."
+    },
+    {
+      "joint": "J4",
+      "urdf_joint": "joint5",
+      "model": "4340P",
+      "can_id": "0x04",
+      "feedback_id": "0x14",
+      "encoder_zero_rad": 0.83753,
+      "position_sign": 1,
+      "positive_model_motion": "参考零位下，保持前臂不动，腕部低头，夹爪末端向下转。",
+      "direction_evidence": "evidence/05_J4_direction.txt"
+    },
+    {
+      "joint": "J5",
+      "urdf_joint": "joint6",
+      "model": "4310",
+      "can_id": "0x05",
+      "feedback_id": "0x15",
+      "encoder_zero_rad": -2.64382,
+      "position_sign": 1,
+      "positive_model_motion": "参考零位下，从夹爪前端朝机械臂看，末端整体顺时针滚转；不是夹爪开合。",
+      "direction_evidence": "evidence/06_J5_direction.txt"
+    }
+  ],
+  "gripper": {
+    "joint": "J6",
+    "model": "4310",
+    "can_id": "0x06",
+    "feedback_id": "0x16",
+    "role": "gripper_open_close; outside six-axis calibration",
+    "encoder_zero_rad": null,
+    "position_sign": null,
+    "connected_during_calibration": false,
+    "mass_note": "User confirmed CAD includes current motors and complete gripper; do not add them again. URDF has no separate gripper-opening joint."
+  },
+  "model": {
+    "urdf": "arm_v7/urdf/arm_v7.urdf",
+    "portable_urdf": "arm_v7/urdf/arm_v7_portable.urdf",
+    "original_archive": "original/arm_v7_original.zip",
+    "source_archive_sha256": "a4fb05378987e3df46251c7e85a2a349f5ed2557d079d5d4bf61926f9a77ac01",
+    "original_urdf_sha256": "e27bacd3324f0f130e0535a5e84bd25f1dc8eb97de59df24d7142f14b380e213",
+    "mass_confirmation": "User confirmed model matches current physical arm including current motors and gripper.",
+    "base_installation": "Reference assumes model base +Z is vertical upward; actual base orientation must be checked.",
+    "compatible_with_old_dh_gravity_model": false
+  },
+  "calibration_revision": 2,
+  "revision_history": [
+    {
+      "revision": 2,
+      "joint": "J3",
+      "old_position_sign": 1,
+      "new_position_sign": -1,
+      "encoder_zero_rad": 0.83982,
+      "reason": "User reported J3 physical movement opposite the simulation; correct encoder-to-URDF mapping.",
+      "source": "user message in current session",
+      "zero_changed": false,
+      "torque_direction_physically_verified": false
+    }
+  ]
+}

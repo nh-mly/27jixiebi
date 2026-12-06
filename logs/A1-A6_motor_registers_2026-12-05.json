@@ -1,0 +1,194 @@
+{
+  "captured_at": "2026-12-05T21:13:14.521266+08:00",
+  "transport": "dm-serial",
+  "serial_port": "COM13",
+  "serial_baud": 921600,
+  "scope": "register reads and feedback queries only; no motor parameter writes or control commands",
+  "dmtool_modification_history": "unknown (user response)",
+  "motors": [
+    {
+      "configured": {
+        "joint": "J0",
+        "model": "8009",
+        "can_id": 0,
+        "feedback_id": 16
+      },
+      "registers": {
+        "PMAX": 12.5,
+        "MST_ID": 16,
+        "ESC_ID": 0,
+        "CTRL_MODE": 1,
+        "sw_ver": 942748471,
+        "VMAX": 45.0,
+        "TMAX": 54.0,
+        "can_br": 4,
+        "sub_ver": 12849
+      },
+      "errors": {},
+      "gain_register_note": "not read: available manual does not assign KP_MAX/KD_MAX addresses to this model",
+      "expected_mapping": {
+        "PMAX": 12.5,
+        "VMAX": 45.0,
+        "TMAX": 54.0
+      },
+      "status": "registers_read"
+    },
+    {
+      "configured": {
+        "joint": "J1",
+        "model": "10010L",
+        "can_id": 1,
+        "feedback_id": 17
+      },
+      "registers": {
+        "PMAX": 12.5,
+        "MST_ID": 17,
+        "ESC_ID": 1,
+        "CTRL_MODE": 1,
+        "sw_ver": 925972278,
+        "VMAX": 25.0,
+        "TMAX": 200.0,
+        "can_br": 4,
+        "sub_ver": 52
+      },
+      "errors": {},
+      "gain_register_note": "not read: available manual does not assign KP_MAX/KD_MAX addresses to this model",
+      "expected_mapping": {
+        "PMAX": 12.5,
+        "VMAX": 25.0,
+        "TMAX": 200.0
+      },
+      "status": "registers_read"
+    },
+    {
+      "configured": {
+        "joint": "J2",
+        "model": "10010",
+        "can_id": 2,
+        "feedback_id": 18
+      },
+      "registers": {
+        "PMAX": 12.5,
+        "MST_ID": 18,
+        "ESC_ID": 2,
+        "CTRL_MODE": 1,
+        "sw_ver": 925972278,
+        "VMAX": 20.0,
+        "TMAX": 200.0,
+        "can_br": 4,
+        "sub_ver": 52
+      },
+      "errors": {},
+      "gain_register_note": "not read: available manual does not assign KP_MAX/KD_MAX addresses to this model",
+      "expected_mapping": {
+        "PMAX": 12.5,
+        "VMAX": 20.0,
+        "TMAX": 200.0
+      },
+      "status": "registers_read"
+    },
+    {
+      "configured": {
+        "joint": "J3",
+        "model": "4340P",
+        "can_id": 3,
+        "feedback_id": 19
+      },
+      "registers": {
+        "PMAX": 12.5,
+        "MST_ID": 19,
+        "ESC_ID": 3,
+        "CTRL_MODE": 1,
+        "sw_ver": 808595511,
+        "VMAX": 10.0,
+        "TMAX": 28.0,
+        "can_br": 4,
+        "sub_ver": 825241648
+      },
+      "errors": {
+        "KP_MAX_raw": "get_register_f32 failed: unknown register rid 39",
+        "KD_MAX_raw": "get_register_f32 failed: unknown register rid 40"
+      },
+      "gain_register_note": "RID 39/40 per manual appendix 1; firmware compatibility must be checked before use",
+      "expected_mapping": {
+        "PMAX": 12.5,
+        "VMAX": 10.0,
+        "TMAX": 28.0
+      },
+      "status": "registers_read_with_errors"
+    },
+    {
+      "configured": {
+        "joint": "J4",
+        "model": "4340P",
+        "can_id": 4,
+        "feedback_id": 20
+      },
+      "registers": {
+        "PMAX": 12.5,
+        "MST_ID": 20,
+        "ESC_ID": 4,
+        "CTRL_MODE": 1,
+        "sw_ver": 808595511,
+        "VMAX": 10.0,
+        "TMAX": 28.0,
+        "can_br": 4,
+        "sub_ver": 825241648
+      },
+      "errors": {
+        "KP_MAX_raw": "get_register_f32 failed: unknown register rid 39",
+        "KD_MAX_raw": "get_register_f32 failed: unknown register rid 40"
+      },
+      "gain_register_note": "RID 39/40 per manual appendix 1; firmware compatibility must be checked before use",
+      "expected_mapping": {
+        "PMAX": 12.5,
+        "VMAX": 10.0,
+        "TMAX": 28.0
+      },
+      "status": "registers_read_with_errors"
+    },
+    {
+      "configured": {
+        "joint": "J5",
+        "model": "4310",
+        "can_id": 5,
+        "feedback_id": 21
+      },
+      "registers": {
+        "PMAX": 12.5,
+        "MST_ID": 21,
+        "ESC_ID": 5,
+        "CTRL_MODE": 1,
+        "sw_ver": 808595511,
+        "VMAX": 30.0,
+        "TMAX": 10.0,
+        "can_br": 4,
+        "sub_ver": 825241648
+      },
+      "errors": {
+        "KP_MAX_raw": "get_register_f32 failed: unknown register rid 39",
+        "KD_MAX_raw": "get_register_f32 failed: unknown register rid 40"
+      },
+      "gain_register_note": "RID 39/40 per manual appendix 1; firmware compatibility must be checked before use",
+      "expected_mapping": {
+        "PMAX": 12.5,
+        "VMAX": 30.0,
+        "TMAX": 10.0
+      },
+      "status": "registers_read_with_errors"
+    },
+    {
+      "configured": {
+        "joint": "J6",
+        "model": "4310",
+        "can_id": 6,
+        "feedback_id": 22
+      },
+      "registers": {},
+      "errors": {
+        "PMAX": "get_register_f32 failed: register 21 not received within 500ms"
+      },
+      "status": "unreachable_or_no_register_reply"
+    }
+  ]
+}
