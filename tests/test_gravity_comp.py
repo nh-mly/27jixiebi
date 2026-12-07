@@ -29,7 +29,7 @@ def isolated_trial_config(directory):
     for i, limit in enumerate((.2, .5, .5, .15, .1, .02)):
         tuning["joints"][f"j{i}"].update(gravity_gain=1.0, torque_limit_nm=limit, damping_kd=0,
             torque_direction=1, friction_coulomb_nm=0.0, friction_viscous=0.0, friction_deadband_rad_s=.05,
-            hold_kp=0.0, hold_kd=0.0, hold_error_limit_rad=.35)
+            hold_kp=0.0, hold_kd=0.0, hold_ki=0.0, hold_i_limit_nm=0.0, hold_error_limit_rad=.35)
     policy_path, tuning_path = Path(directory)/"policy.json", Path(directory)/"tuning.json"
     policy_path.write_text(json.dumps(policy), encoding="utf-8")
     tuning_path.write_text(json.dumps(tuning), encoding="utf-8")

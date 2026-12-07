@@ -49,7 +49,7 @@ python can\read_angle.py --transport dm-serial --serial-port COM13 --all --query
 
 - **[Windows使用手册.md](Windows使用手册.md)** —— 当前七电机只读采集，终端与命令逐步说明（推荐从这里开始）
 - [使用说明.md](使用说明.md) —— 旧六轴重力/控制记录，尚未适配新电机
-- **[Windows复刻指南.md](Windows复刻指南.md)** —— 在干净的 Windows 机器上从零跑起来（含踩坑对照表）
+- **[Windows 迁移指南](Windows复刻指南.md)** — 当前 arm_v7 的项目复制、Python 和 DLL 检查，以及两条 CAN 通路的验证步骤
 - [can/README.md](can/README.md)：读取器细节与权限
 - [gravity/README.md](gravity/README.md)：模型来源与验证
 - [legacy/README.md](legacy/README.md)：历史方案

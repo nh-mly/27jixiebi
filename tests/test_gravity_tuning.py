@@ -82,6 +82,30 @@ class TuningTests(unittest.TestCase):
         self.assertEqual(rows[1:], old_rows[1:])
         self.assertIsNone(self.calibration["torque_sign"])
 
+    def test_command_line_scales_override_global_per_joint_and_are_logged(self):
+        args = comp.parse_args(["--scale", "1", "--scale-j1", ".6", "--scale-j4", ".8",
+                                "j1", "j2", "j4"])
+        self.assertEqual(args.axis_scales, [1, .6, 1, 1, .8, 1])
+        policy = self.policy()
+        signs = self.prepare(args, policy)
+        enc = self.calibration["encoder_zero_rad"]
+        _, rows = comp.calculate(self.model, self.calibration, self.configs, policy, args, signs, enc)
+        self.assertEqual([row["axis"] for row in rows], [1, 2, 4])
+        self.assertEqual([row["scale"] for row in rows], [.6, 1, .8])
+        for row in rows:
+            expected_gain = row["scale"]*policy["joint_tuning"][row["axis"]]["gravity_gain"]
+            self.assertEqual(row["effective_gain"], expected_gain)
+            self.assertAlmostEqual(row["gravity_nm"], row["model_nm"]*row["candidate_sign"]*expected_gain)
+
+    def test_free_enable_rejects_zero_scale_only_when_all_selected_scales_are_zero(self):
+        for arguments, should_fail in ((["--enable", "--scale", "0", "--scale-j4", ".1", "j4"], False),
+                                       (["--enable", "--scale", "0", "j4"], True)):
+            if should_fail:
+                with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                    comp.parse_args(arguments)
+            else:
+                self.assertEqual(comp.parse_args(arguments).axis_scales[4], .1)
+
     def test_software_damping_opposes_raw_velocity_and_total_is_capped(self):
         self.data["joints"]["j3"].update(gravity_gain=0, damping_kd=.4)
         self.data["joints"]["j4"].update(damping_kd=10)
@@ -112,9 +136,10 @@ class TuningTests(unittest.TestCase):
             path, csv_path = Path(tmp)/"tuning.json", Path(tmp)/"new.csv"
             self.data["joints"]["j4"]["damping_kd"] = 3
             path.write_text(json.dumps(self.data), encoding="utf-8")
-            code, ctrl, out, err = self.run_live(path, ["--enable", "--csv", str(csv_path), "j4"], run_speed=.2)
+            code, ctrl, out, err = self.run_live(path, ["--enable", "--scale", "1", "--scale-j4", ".7",
+                                                       "--csv", str(csv_path), "j4"], run_speed=.2)
             self.assertEqual(code, 0, err)
-            self.assertIn("gravity_gain=1 effective_gain=0.1 damping_kd=3", out)
+            self.assertIn("scale=0.7 gravity_gain=1 effective_gain=0.7 damping_kd=3", out)
             frames = [e for e in ctrl.events if e[0] == "mit"]
             self.assertTrue(all(e[1] == 4 and e[2:6] == (0, 0, 0, 0) for e in frames))
             self.assertTrue(all(abs(e[-1]) <= .1 for e in frames))
@@ -124,6 +149,8 @@ class TuningTests(unittest.TestCase):
             active = [r for r in rows if r["phase"] == "enabled" and float(r["j4_velocity_rad_s"]) > 0]
             self.assertTrue(active)
             for row in active:
+                self.assertEqual(float(row["j4_scale"]), .7)
+                self.assertEqual(float(row["j4_effective_gain"]), .7)
                 self.assertLess(float(row["j4_damping_nm"]), 0)
                 self.assertEqual(float(row["j4_kd_arg"]), 0)
                 self.assertAlmostEqual(float(row["j4_candidate_nm"]),

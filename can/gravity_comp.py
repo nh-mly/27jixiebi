@@ -25,7 +25,8 @@ DEFAULT_POLICY = ROOT / "config/gravity_trial.json"
 DEFAULT_TUNING = ROOT / "config/gravity_tuning.json"
 FRICTION_DEFAULTS = {"friction_coulomb_nm": 0.0, "friction_viscous": 0.0,
                      "friction_deadband_rad_s": 0.05}
-HOLD_DEFAULTS = {"hold_kp": 0.0, "hold_kd": 0.0, "hold_error_limit_rad": 0.35}
+HOLD_DEFAULTS = {"hold_kp": 0.0, "hold_kd": 0.0, "hold_ki": 0.0,
+                 "hold_i_limit_nm": 0.0, "hold_error_limit_rad": 0.35}
 
 
 class StopTrial(RuntimeError):
@@ -51,6 +52,9 @@ def parse_args(argv=None):
     offline.add_argument("--zero", action="store_true", help="offline model-zero calculation")
     offline.add_argument("--q", help="offline six URDF angles in radians; use --q=...")
     p.add_argument("--scale", type=nonnegative, default=0.1)
+    for axis in range(6):
+        p.add_argument(f"--scale-j{axis}", type=nonnegative, default=None,
+                       help=f"gravity scale override for J{axis}; defaults to --scale")
     p.add_argument("--duration", type=nonnegative, default=3.0,
                    help="seconds after arming; default 3, 0 = until Ctrl+C; no maximum")
     p.add_argument("--ramp", type=positive, default=1.0, help="seconds for startup/shutdown ramp")
@@ -59,6 +63,8 @@ def parse_args(argv=None):
     p.add_argument("--brake-kd", type=positive, default=MIT_KD_MAX,
                    help="requested braking Kd, maximum 5; applied gain respects independent torque caps")
     p.add_argument("--rate", type=positive, default=5.0, help="print lines per second")
+    p.add_argument("--show-torque", action="store_true",
+                   help="show live driver torque feedback for selected joints and include it in CSV")
     p.add_argument("--invert", default="", help="reverse candidate torque sign for selected joints, e.g. j4,j5")
     p.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     p.add_argument("--calibration", type=Path, default=DEFAULT_CALIBRATION)
@@ -78,6 +84,8 @@ def parse_args(argv=None):
     args = p.parse_args(argv)
     try:
         args.axes = parse_output_joints(args.joints)
+        args.axis_scales = [getattr(args, f"scale_j{i}") if getattr(args, f"scale_j{i}") is not None
+                            else args.scale for i in range(6)]
         if args.mode == "lock" and 5 in args.axes:
             raise ValueError("lock mode currently supports J0..J4 only; explicitly select joints, e.g. j4")
         if args.mode != "lock" and (args.hold_kp is not None or args.hold_kd is not None):
@@ -98,10 +106,12 @@ def parse_args(argv=None):
             raise ValueError("--ramp must be 0.1..3 seconds and <= a finite nonzero --duration")
         if args.enable and (args.zero or args.q is not None):
             raise ValueError("offline --zero/--q cannot be used with --enable")
-        if args.enable and args.scale == 0 and args.mode != "lock":
-            raise ValueError("--enable in free mode requires a positive scale; use preview for zero output")
+        if args.enable and args.mode != "lock" and all(args.axis_scales[i] == 0 for i in args.axes):
+            raise ValueError("--enable in free mode requires a positive gravity scale on a selected joint")
         if args.csv and (args.zero or args.q is not None):
             raise ValueError("--csv is for live readout/trial only")
+        if args.show_torque and (args.zero or args.q is not None):
+            raise ValueError("--show-torque requires live motor feedback")
     except ValueError as exc:
         p.error(str(exc))
     # Fixed freshness checks cannot be weakened by a mistaken command-line argument.
@@ -110,6 +120,8 @@ def parse_args(argv=None):
 
 
 def load_tuning(path):
+    # The Chinese `units` and `usage_notes` fields in this JSON are human-facing
+    # help text. Keep parameter values under joints strict so typos still fail.
     data = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if data.get("schema_version") != 1:
         raise ValueError("unsupported gravity tuning schema_version")
@@ -139,6 +151,9 @@ def load_tuning(path):
             raise ValueError(f"j{i}: friction coefficients must be >=0 and deadband >0")
         if record["hold_kp"] < 0 or record["hold_kd"] < 0 or record["hold_error_limit_rad"] <= 0:
             raise ValueError(f"j{i}: hold gains must be >=0 and hold_error_limit_rad >0")
+        ki, i_limit = record["hold_ki"], record["hold_i_limit_nm"]
+        if ki < 0 or i_limit < 0 or (ki > 0 and i_limit == 0):
+            raise ValueError(f"j{i}: hold_ki must be >=0 and positive Ki requires hold_i_limit_nm >0")
         record["torque_direction"] = int(record["torque_direction"])
         records.append(record)
     return records
@@ -201,7 +216,7 @@ def prepare(args, model, calibration, configs, policy):
                 record["friction_deadband_rad_s"] < 2*MODEL_LIMITS[configs[axis].model][1]/4095):
             raise ValueError(f"J{axis}: friction deadband must be >= one velocity encoding step")
     if args.enable and 5 in args.axes:
-        peak = j5_peak_bound(model)*args.scale*policy["joint_tuning"][5]["gravity_gain"]
+        peak = j5_peak_bound(model)*args.axis_scales[5]*policy["joint_tuning"][5]["gravity_gain"]
         step = torque_step(configs[5])
         if peak < step/2:
             raise ValueError(f"J5 below MIT resolution: scaled theoretical maximum {peak:.8f} N.m "
@@ -213,10 +228,10 @@ def prepare(args, model, calibration, configs, policy):
     print("OUTPUT REQUESTED: preflight first; no motors enabled yet" if args.enable else
           "PREVIEW ONLY: no enable, disable, mode write or MIT control")
     print("All J0..J5 read/computed; selected=" + ",".join(f"J{i}" for i in args.axes))
-    print(f"Mode={args.mode}; " + ("capture current pose before enable; software PD; friction assist OFF; "
+    print(f"Mode={args.mode}; " + ("capture current pose before enable; software PID; friction assist OFF; "
           "normal damping_kd replaced by hold_kd" if args.mode == "lock" else "free gravity and drag assist"))
     duration_text = f"{args.duration:g}s" if args.duration else "unlimited (Ctrl+C to stop)"
-    print(f"scale={args.scale:g} duration={duration_text} ramp={args.ramp:g}s; "
+    print(f"scale={args.scale:g} (global default) duration={duration_text} ramp={args.ramp:g}s; "
           "MIT kp=kd=0 in normal mode; gravity+position+damping+friction share total torque cap; no homing")
     print(f"Tuning file: {args.tuning} (loaded once; restart after edits)")
     print(f"Overspeed >{policy['max_speed_rad_s']:g}rad/s: p=v=tau_ff=kp=0, "
@@ -227,12 +242,15 @@ def prepare(args, model, calibration, configs, policy):
     print("Motor torque signs are virtual-work candidates; NOT physically verified.")
     for i in args.axes:
         record = policy["joint_tuning"][i]
-        effective = args.scale*record["gravity_gain"]
+        axis_scale = args.axis_scales[i]
+        effective = axis_scale*record["gravity_gain"]
         if not math.isfinite(effective):
             raise ValueError(f"J{i}: effective gravity gain is nonfinite")
-        print(f"J{i} candidate_sign={signs[i]:+d} gravity_gain={record['gravity_gain']:g} "
+        print(f"J{i} candidate_sign={signs[i]:+d} scale={axis_scale:g} "
+              f"gravity_gain={record['gravity_gain']:g} "
               f"effective_gain={effective:g} damping_kd={record['damping_kd']:g} "
               f"hold_kp={record['hold_kp']:g} hold_kd={record['hold_kd']:g} "
+              f"hold_ki={record['hold_ki']:g} hold_i_limit_nm={record['hold_i_limit_nm']:g} "
               f"hold_error_limit={record['hold_error_limit_rad']:g}rad "
               f"torque_direction={record['torque_direction']:+d} cap={policy['torque_cap_nm'][i]:.5f}N.m "
               f"friction_coulomb={record['friction_coulomb_nm']:g}N.m "
@@ -241,7 +259,7 @@ def prepare(args, model, calibration, configs, policy):
               f"MIT_step={torque_step(configs[i]):.8f}N.m "
               f"brake_Kd_applied={brake_gain(configs[i], policy, args.brake_kd):.6f}")
     if 5 in args.axes:
-        print(f"J5 scaled model peak <= {j5_peak_bound(model)*args.scale*policy['joint_tuning'][5]['gravity_gain']:.8f} N.m; "
+        print(f"J5 scaled model peak <= {j5_peak_bound(model)*args.axis_scales[5]*policy['joint_tuning'][5]['gravity_gain']:.8f} N.m; "
               "a small requested value is not a precisely representable motor output")
     return signs
 
@@ -295,7 +313,8 @@ def friction_torque(velocity, record):
 
 
 def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_factor=1.0,
-              velocities=None, target_encoder=None):
+              velocities=None, target_encoder=None, *, integral_bias=None, integral_dt=None):
+    # Per-axis scales affect gravity; damping, friction and lock gains are independent.
     velocities = [0.0]*6 if velocities is None else vector(velocities, 6)
     encoder = vector(encoder, 6)
     locked = args.mode == "lock"
@@ -308,7 +327,8 @@ def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_fa
     rows = []
     for axis in args.axes:
         record = policy["joint_tuning"][axis]
-        effective_gain = args.scale*record["gravity_gain"]
+        axis_scale = args.axis_scales[axis]
+        effective_gain = axis_scale*record["gravity_gain"]
         gravity_nm = torques[axis]*signs[axis]*effective_gain*ramp_factor
         # Motor-coordinate software damping is independent of gravity sign
         # and global gravity scale. Sum first, then clamp the total, so normal
@@ -322,13 +342,28 @@ def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_fa
         # Velocity-following friction assist can encourage drift. Disable it
         # in lock mode instead of fighting it with another control term.
         friction_nm = 0.0 if locked else friction_torque(velocities[axis], record)*ramp_factor
-        requested = gravity_nm+position_nm+damping_nm+friction_nm
+        base_torque = gravity_nm+position_nm+damping_nm+friction_nm
         # Reserve one entire code step for native floating-point/quantization
         # error. The documented cap bounds estimated decoded wire torque too.
+        # Apply one shared per-axis output cap after summing all active terms.
         usable = policy["torque_cap_nm"][axis]-torque_step(configs[axis])
+        ki = record["hold_ki"] if locked else 0.0
+        i_limit = record["hold_i_limit_nm"] if locked else 0.0
+        bias = integral_bias[axis] if ki and integral_bias is not None else 0.0
+        dt = integral_dt[axis] if ki and integral_dt is not None else 0.0
+        if dt:
+            # Reach the torque boundary at most. A reversal can still unwind
+            # the bias when the current command is already saturated.
+            increment = ki*error*dt
+            direction = math.copysign(1, increment)
+            headroom = max(0.0, usable-direction*(base_torque+bias))
+            bias += direction*min(abs(increment), headroom)
+            bias = max(-i_limit, min(i_limit, bias))
+        integral_nm = bias*ramp_factor
+        requested = base_torque+integral_nm
         command = max(-usable, min(usable, requested))
         if not all(math.isfinite(v) for v in
-                   (torques[axis], effective_gain, gravity_nm, position_nm, damping_nm, friction_nm,
+                   (torques[axis], axis_scale, effective_gain, gravity_nm, position_nm, damping_nm, friction_nm, integral_nm,
                     requested, command)):
             raise StopTrial("nonfinite calculated torque")
         rows.append(dict(axis=axis, model_nm=torques[axis], candidate_nm=requested,
@@ -337,38 +372,48 @@ def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_fa
                          position_nm=position_nm, target_encoder_rad=target_encoder[axis] if locked else "",
                          error_rad=error if locked else "", hold_kp=record["hold_kp"] if locked else 0.0,
                          hold_kd=record["hold_kd"] if locked else 0.0,
+                         hold_ki=ki, hold_i_limit_nm=i_limit, integral_nm=integral_nm,
                          friction_coulomb_nm=record["friction_coulomb_nm"],
                          friction_viscous=record["friction_viscous"],
                          friction_deadband_rad_s=record["friction_deadband_rad_s"],
-                         effective_gain=effective_gain, damping_kd=record["damping_kd"],
+                         scale=axis_scale, effective_gain=effective_gain, damping_kd=record["damping_kd"],
                          torque_limit_nm=record["torque_limit_nm"],
                          candidate_sign=signs[axis], velocity_rad_s=velocities[axis],
                          below_half_step=abs(command) < torque_step(configs[axis])/2))
     return q, rows
 
 
-def print_rows(q, rows, enabled):
+def print_rows(q, rows, enabled, feedback_torques=None):
     print("q_deg=" + ",".join(f"{math.degrees(v):+.2f}" for v in q) + " | " + " | ".join(
         f"J{r['axis']} model={r['model_nm']:+.8f} candidate={r['candidate_nm']:+.8f} "
         f"gravity={r['gravity_nm']:+.8f} damping={r['damping_nm']:+.8f} friction={r['friction_nm']:+.8f} " +
         (f"target={r['target_encoder_rad']:+.5f}rad error={r['error_rad']:+.5f}rad "
-         f"position={r['position_nm']:+.8f} " if r['target_encoder_rad'] != "" else "") +
+        f"position={r['position_nm']:+.8f} integral={r['integral_nm']:+.8f} " if r['target_encoder_rad'] != "" else "") +
         f"{'send_arg' if enabled else 'would_send'}={r['command_nm']:+.8f}N.m" +
+        (f" feedback_torque={feedback_torques[r['axis']]:+.5f}N.m"
+         if feedback_torques is not None else "") +
         (" LIMIT" if r["limited"] else "") + (" BELOW_HALF_STEP" if r["below_half_step"] else "")
         for r in rows), flush=True)
 
 
-def open_log(path, axes):
+INTEGRAL_LOG_FIELDS = ("integral_nm", "hold_ki", "hold_i_limit_nm")
+
+
+def open_log(path, axes, log_integral=False, *, show_torque=False):
     if not path:
         return None, None
     header = (["time_s", "phase", "mode", "scale", "ramp_factor"] + [f"enc{i}_rad" for i in range(6)] +
               [f"q{i}_rad" for i in range(6)] +
               [f"j{i}_{key}" for i in axes for key in
                ("model_nm", "candidate_nm", "command_arg_nm", "sent", "limited", "kd_arg",
-                "gravity_nm", "damping_nm", "effective_gain", "damping_kd", "torque_limit_nm",
+                "gravity_nm", "damping_nm", "scale", "effective_gain", "damping_kd", "torque_limit_nm",
                 "candidate_sign", "velocity_rad_s", "friction_nm", "friction_coulomb_nm",
                 "friction_viscous", "friction_deadband_rad_s", "position_nm", "target_encoder_rad",
                 "error_rad", "hold_kp", "hold_kd")])
+    if log_integral:
+        header.extend(f"j{i}_{key}" for i in axes for key in INTEGRAL_LOG_FIELDS)
+    if show_torque:
+        header.extend(f"j{i}_feedback_torque_nm" for i in axes)
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists() and path.stat().st_size:
         with path.open(encoding="utf-8", newline="") as source:
@@ -382,11 +427,14 @@ def open_log(path, axes):
 
 
 class Trial:
-    def __init__(self, args, model, calibration, configs, policy, signs, ctrl, motors, writer=None, log_handle=None):
+    def __init__(self, args, model, calibration, configs, policy, signs, ctrl, motors,
+                 writer=None, log_handle=None, *, log_integral=False):
         self.args, self.model, self.calibration = args, model, calibration
         self.configs, self.policy, self.signs = configs, policy, signs
         self.ctrl, self.motors, self.writer = ctrl, motors, writer
         self.log_handle = log_handle
+        self.log_integral = log_integral
+        self.integral_bias = [0.0]*6
         self.attempted, self.last_commands = [], {}
         self.braking_latched = False
         self.run_started = None
@@ -406,6 +454,9 @@ class Trial:
         sample, reason = coherent_sample(snapshots, self.configs, self.args)
         if sample is None:
             raise StopTrial(reason)
+        if self.args.show_torque:
+            # Same validated feedback used for the angle and velocity, before sending this tick.
+            sample["feedback_torques"] = [snapshot.state.torq for snapshot in snapshots]
         return sample, snapshots
 
     def guard(self, sample, snapshots, phase, expected_enabled=(), *, allow_brake=False, braking=False):
@@ -518,6 +569,9 @@ class Trial:
             self.capture_target(sample)
         start, last_loop, last_print = time.monotonic(), time.monotonic(), -math.inf
         self.run_started = start
+        integral_axes = [i for i in self.args.axes if self.args.enable and self.args.mode == "lock"
+                         and self.policy["joint_tuning"][i]["hold_ki"] > 0]
+        previous_feedback = {}
         while not self.args.duration or time.monotonic()-start < self.args.duration:
             now = time.monotonic()
             if self.args.enable and now-last_loop > self.policy["max_loop_gap_s"]:
@@ -529,19 +583,37 @@ class Trial:
                        allow_brake=self.args.enable)
             if self.args.enable and time.monotonic()-now > self.policy["max_loop_gap_s"]:
                 raise StopTrial("poll delayed beyond control deadline")
-            elapsed = time.monotonic()-start
+            sampled_at = time.monotonic()
+            elapsed = sampled_at-start
             command_deadline = time.monotonic()+min(self.policy["max_loop_gap_s"],
                                                    self.args.stale_after-max(sample["ages_s"]))
             factor = min(1.0, elapsed/self.args.ramp) if self.args.enable else 1.0
+            integral_dt = [0.0]*6
+            if factor == 1.0:
+                for axis in integral_axes:
+                    sequence = sample["sequence"][axis]
+                    previous = previous_feedback.get(axis)
+                    if previous is None or sequence != previous[0]:
+                        # Skip duplicate feedback and gaps longer than the loop deadline.
+                        if previous is not None:
+                            gap = sampled_at-previous[1]
+                            if 0 < gap <= self.policy["max_loop_gap_s"]:
+                                integral_dt[axis] = gap
+                        previous_feedback[axis] = (sequence, sampled_at)
             q, rows = calculate(self.model, self.calibration, self.configs, self.policy,
                                 self.args, self.signs, sample["encoder_rad"], factor,
-                                velocities=[s.state.vel for s in snapshots], target_encoder=self.target_encoder)
+                                velocities=[s.state.vel for s in snapshots], target_encoder=self.target_encoder,
+                                integral_bias=self.integral_bias, integral_dt=integral_dt)
             if self.args.enable:
                 self.send(rows, command_deadline)
+                # Integration only runs at full ramp, where integral_nm equals the stored bias.
+                for row in rows:
+                    if integral_dt[row["axis"]]:
+                        self.integral_bias[row["axis"]] = row["integral_nm"]
                 self.last_ramp_factor = factor
             self.write_log(elapsed, "enabled" if self.args.enable else "preview", factor, sample, q, rows)
             if time.monotonic()-last_print >= 1/self.args.rate:
-                print_rows(q, rows, self.args.enable)
+                print_rows(q, rows, self.args.enable, sample.get("feedback_torques"))
                 last_print = time.monotonic()
                 if self.log_handle:
                     self.log_handle.flush()
@@ -549,13 +621,16 @@ class Trial:
 
     def write_log(self, elapsed, phase, factor, sample, q, rows):
         if self.writer:
+            feedback_torques = sample.get("feedback_torques")
             self.writer.writerow([elapsed, phase, self.args.mode, self.args.scale, factor] + sample["encoder_rad"]+q+
                 [value for row in rows for value in (row["model_nm"], row["candidate_nm"],
                  row["command_nm"], int(self.args.enable), int(row["limited"]), row.get("kd", 0.0),
-                 row["gravity_nm"], row["damping_nm"], row["effective_gain"], row["damping_kd"],
+                 row["gravity_nm"], row["damping_nm"], row["scale"], row["effective_gain"], row["damping_kd"],
                  row["torque_limit_nm"], row["candidate_sign"], row["velocity_rad_s"], row["friction_nm"],
                  row["friction_coulomb_nm"], row["friction_viscous"], row["friction_deadband_rad_s"],
-                 row["position_nm"], row["target_encoder_rad"], row["error_rad"], row["hold_kp"], row["hold_kd"])])
+                 row["position_nm"], row["target_encoder_rad"], row["error_rad"], row["hold_kp"], row["hold_kd"])] +
+                ([row[key] for row in rows for key in INTEGRAL_LOG_FIELDS] if self.log_integral else []) +
+                ([feedback_torques[row["axis"]] for row in rows] if feedback_torques is not None else []))
 
     def brake(self):
         """Latched D-only braking with a bounded lifetime; never resume gravity.
@@ -565,6 +640,7 @@ class Trial:
         term vanishes: this is not a position hold or a guaranteed arrest.
         """
         self.braking_latched = True
+        self.integral_bias = [0.0]*6
         if set(self.attempted) != set(self.args.axes):
             raise StopTrial("cannot enter braking before all selected axes are armed")
         print("BRAKE LATCHED: gravity feedforward OFF; p=v=tau_ff=kp=0; D only", flush=True)
@@ -591,12 +667,14 @@ class Trial:
                          gravity_nm=0.0, damping_nm=-gains[i]*snapshots[i].state.vel,
                          friction_nm=0.0,
                          position_nm=0.0, hold_kp=0.0, hold_kd=0.0,
+                         integral_nm=0.0, hold_ki=0.0, hold_i_limit_nm=0.0,
                          target_encoder_rad=self.target_encoder[i] if self.target_encoder is not None else "",
                          error_rad=self.target_encoder[i]-snapshots[i].state.pos if self.target_encoder is not None else "",
                          friction_coulomb_nm=self.policy["joint_tuning"][i]["friction_coulomb_nm"],
                          friction_viscous=self.policy["joint_tuning"][i]["friction_viscous"],
                          friction_deadband_rad_s=self.policy["joint_tuning"][i]["friction_deadband_rad_s"],
-                         effective_gain=self.args.scale*self.policy["joint_tuning"][i]["gravity_gain"],
+                         scale=self.args.axis_scales[i],
+                         effective_gain=self.args.axis_scales[i]*self.policy["joint_tuning"][i]["gravity_gain"],
                          damping_kd=self.policy["joint_tuning"][i]["damping_kd"],
                          torque_limit_nm=self.policy["torque_cap_nm"][i], candidate_sign=self.signs[i],
                          velocity_rad_s=snapshots[i].state.vel) for i in self.args.axes]
@@ -607,7 +685,9 @@ class Trial:
             if time.monotonic()-last_print >= 1/self.args.rate:
                 print("BRAKE: " + " | ".join(
                     f"J{i} velocity={snapshots[i].state.vel:+.4f}rad/s requested_Kd={self.args.brake_kd:g} "
-                    f"applied_Kd={gains[i]:.6f} tau_ff=0" for i in self.args.axes), flush=True)
+                    f"applied_Kd={gains[i]:.6f} tau_ff=0" +
+                    (f" feedback_torque={sample['feedback_torques'][i]:+.5f}N.m" if self.args.show_torque else "")
+                    for i in self.args.axes), flush=True)
                 if self.log_handle:
                     self.log_handle.flush()
                 last_print = time.monotonic()
@@ -649,7 +729,8 @@ class Trial:
                                                            self.args.stale_after-max(sample["ages_s"]))
                     q, rows = calculate(self.model, self.calibration, self.configs, self.policy,
                                         self.args, self.signs, sample["encoder_rad"], factor,
-                                        velocities=[s.state.vel for s in snapshots], target_encoder=self.target_encoder)
+                                        velocities=[s.state.vel for s in snapshots], target_encoder=self.target_encoder,
+                                        integral_bias=self.integral_bias)
                     self.send(rows, command_deadline)
                     elapsed = time.monotonic()-(self.run_started if self.run_started is not None else start)
                     self.write_log(elapsed, "ramp_down", factor, sample, q, rows)
@@ -719,7 +800,8 @@ def main(argv=None, *, controller_factory=None):
                                 target_encoder=encoder if args.mode == "lock" else None)
             print_rows(q, rows, False)
             return 0
-        handle, writer = open_log(args.csv, args.axes)
+        log_integral = args.mode == "lock" and any(policy["joint_tuning"][i]["hold_ki"] for i in args.axes)
+        handle, writer = open_log(args.csv, args.axes, log_integral=log_integral, show_torque=args.show_torque)
         factory = controller_factory or backend_factory(args)
         ctrl = factory(device, channel)
         for config in configs:
@@ -727,7 +809,8 @@ def main(argv=None, *, controller_factory=None):
             motors.append(motor)
             verify_motor(motor, config, args)
             print("VERIFIED " + config.describe())
-        trial = Trial(args, model, calibration, configs, policy, signs, ctrl, motors, writer, handle)
+        trial = Trial(args, model, calibration, configs, policy, signs, ctrl, motors, writer, handle,
+                      log_integral=log_integral)
         trial.run()
         code, normal = 0, True
     except Overspeed as exc:
