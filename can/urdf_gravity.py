@@ -14,7 +14,7 @@ import xml.etree.ElementTree as ET
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_URDF = ROOT / "gravity/arm_v7_model/urdf/arm_v7.urdf"
 DEFAULT_CALIBRATION = ROOT / "config/arm_v7_calibration.json"
-GRAVITY = (0.0, 0.0, -9.80665)
+GRAVITY = (0.0, 0.0, -9.79665)
 
 
 def validate_output_axes(axes):

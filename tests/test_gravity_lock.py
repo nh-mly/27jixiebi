@@ -119,8 +119,6 @@ class LockTests(unittest.TestCase):
                     state.state.pos += .05
                 return state
 
-        self.data["joints"]["j4"].update(hold_ki=2, hold_i_limit_nm=.005)
-        self.policy()
         path = self.directory/"hold.csv"
         code, ctrl, out, err = self.run_live(["--enable", "--mode", "lock", "--hold-kp", ".5",
             "--hold-kd", ".05", "--scale", ".1", "--show-torque", "--csv", str(path), "j4"], ModeReadMovesArm)
@@ -137,13 +135,7 @@ class LockTests(unittest.TestCase):
         moved = [r for r in rows if float(r["enc4_rad"]) > 1.12]
         self.assertTrue(moved)
         self.assertTrue(all(float(r["j4_position_nm"]) <= 0 and float(r["j4_error_rad"]) < 0 for r in moved))
-        enabled = [row for row in rows if row["phase"] == "enabled"]
-        self.assertTrue(all(float(row["j4_integral_nm"]) == 0 for row in enabled if float(row["ramp_factor"]) < 1))
-        self.assertEqual(float(enabled[-1]["j4_integral_nm"]), -.005)
-        shutdown = [row for row in rows if row["phase"] == "ramp_down"]
-        self.assertEqual(float(shutdown[-1]["j4_integral_nm"]), 0)
-        for row in shutdown:
-            self.assertAlmostEqual(float(row["j4_integral_nm"]), -.005*float(row["ramp_factor"]))
+        self.assertNotIn("j4_integral_nm", rows[0])
         frames = [e for e in ctrl.events if e[0] == "mit"]
         self.assertTrue(all(e[1] == 4 and e[2:6] == (0, 0, 0, 0) and abs(e[-1]) <= .1 for e in frames))
         self.assertEqual(frames[-1][-1], 0)
@@ -156,31 +148,17 @@ class LockTests(unittest.TestCase):
         self.assertEqual(out.count("LOCK TARGET"), 1)
         self.assertFalse(any(e[0] in ("mit", "enable", "disable") for e in ctrl.events))
 
-    def test_integral_respects_total_torque_headroom_and_can_unwind(self):
-        self.data["joints"]["j4"].update(hold_ki=10, hold_i_limit_nm=1)
-        args, policy = self.args("--scale", "0"), self.policy()
-        signs = self.signs(args, policy)
-        target = self.calibration["encoder_zero_rad"].copy()
-        encoder = target.copy()
-        bias, intervals = [0.0]*6, [0.0]*6
-        intervals[4] = .1
+    def test_old_tuning_accepts_disabled_integral_and_rejects_active_integral(self):
+        original = self.policy()["joint_tuning"]
+        self.data["joints"]["j4"].update(hold_ki=0, hold_i_limit_nm=.5)
+        self.assertEqual(self.policy()["joint_tuning"], original)
 
-        def step(error, velocity=0):
-            encoder[4] = target[4]-error
-            _, rows = comp.calculate(self.model, self.calibration, self.configs, policy, args, signs,
-                encoder, velocities=[0, 0, 0, 0, velocity, 0], target_encoder=target,
-                integral_bias=bias, integral_dt=intervals)
-            bias[4] = rows[0]["integral_nm"]
-            return rows[0]
-
-        usable = policy["torque_cap_nm"][4]-comp.torque_step(self.configs[4])
-        self.assertAlmostEqual(step(.10)["command_nm"], usable)
-        self.assertAlmostEqual(bias[4], usable-.05)
-        self.assertAlmostEqual(step(.10)["integral_nm"], usable-.05)
-        # Even with the total still positively saturated, negative error unwinds I.
-        reversal = step(-.02, velocity=-2)
-        self.assertTrue(reversal["limited"])
-        self.assertAlmostEqual(reversal["integral_nm"], usable-.05-.02)
+        self.data["joints"]["j4"]["hold_ki"] = 1
+        self.tuning_path.write_text(json.dumps(self.data), encoding="utf-8")
+        code, ctrl, _, err = self.run_live(["--enable", "--mode", "lock", "j4"])
+        self.assertEqual(code, 2)
+        self.assertIn("j4: integral hold was removed", err)
+        self.assertEqual(ctrl.events, [])
 
     def test_bad_or_zero_hold_settings_refused_before_hardware(self):
         for extra in (["--mode", "lock", "j4"], ["--mode", "lock", "--hold-kp", "1", "j4"],
@@ -233,7 +211,7 @@ class LockTests(unittest.TestCase):
                     self.assertIn("BRAKE LATCHED", out)
 
     def test_braking_removes_pd_and_friction_and_never_returns_to_lock(self):
-        self.data["joints"]["j4"].update(friction_coulomb_nm=.6, damping_kd=10, hold_ki=1, hold_i_limit_nm=.05)
+        self.data["joints"]["j4"].update(friction_coulomb_nm=.6, damping_kd=10)
         self.policy()
         path = self.directory/"brake.csv"
         code, ctrl, out, err = self.run_live(["--enable", "--mode", "lock", "--hold-kp", ".5",
@@ -245,8 +223,7 @@ class LockTests(unittest.TestCase):
         self.assertTrue(brake)
         for row in brake:
             self.assertEqual(float(row["j4_feedback_torque_nm"]), 0)
-            for field in ("position_nm", "hold_kp", "hold_kd", "integral_nm", "hold_ki",
-                          "friction_nm", "gravity_nm", "command_arg_nm"):
+            for field in ("position_nm", "hold_kp", "hold_kd", "friction_nm", "gravity_nm", "command_arg_nm"):
                 self.assertEqual(float(row[f"j4_{field}"]), 0)
             self.assertGreater(float(row["j4_kd_arg"]), 0)
         index = next(i for i, r in enumerate(rows) if r["phase"] == "brake")

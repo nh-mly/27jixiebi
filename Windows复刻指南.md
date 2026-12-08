@@ -118,7 +118,7 @@ python can\check_gravity.py --live --transport dm-device --viewer --verify-timeo
 python can\gravity_comp.py --transport dm-device --mode lock --scale 1 --duration 5 --show-torque --csv logs\migration-lock-preview-01.csv j2
 ```
 
-预览会读取六轴并显示 J2 的 `would_send` 与 `feedback_torque`。实际出力使用带 `--enable` 的指令，先按 [当前位置保持说明](当前位置保持说明.md) 检查姿态、方向、保持增益和支撑。CSV 路径相对于当前 CMD 目录。使用不同关节组合，或切换力矩反馈、Ki 日志列时，换一个新 CSV 文件名。
+预览会读取六轴并显示 J2 的 `would_send` 与 `feedback_torque`。实际出力使用带 `--enable` 的指令，先按 [当前位置保持说明](当前位置保持说明.md) 检查姿态、方向、保持增益和支撑。CSV 路径相对于当前 CMD 目录。使用不同关节组合，或切换力矩反馈列时，换一个新 CSV 文件名。
 
 ## 按报错定位
 

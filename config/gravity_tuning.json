@@ -11,8 +11,6 @@
     "friction_deadband_rad_s": "摩擦助力速度死区，单位 rad/s。反馈速度绝对值不超过此值时摩擦项为0；从一个到两个死区宽度，Coulomb 助力平滑增至设定值。启用摩擦时需不小于该电机速度编码步长。",
     "hold_kp": "lock 模式的位置恢复刚度，单位 N·m/rad。位置恢复力矩 = hold_kp × (捕获目标编码器角 - 当前编码器角)。正值越大，偏离后拉回目标的力越强。lock 所选轴必须大于0。",
     "hold_kd": "lock 模式的速度阻尼，单位 N·m/(rad/s)。阻尼力矩 = -hold_kd × 原始电机反馈角速度。lock 中替代 damping_kd，而不是叠加。所选轴必须大于0。",
-    "hold_ki": "lock 模式的积分增益，单位 N·m/(rad·s)。对持续的角度偏差逐步增加纠偏力矩，0 表示关闭。启动斜坡结束后才开始累积。",
-    "hold_i_limit_nm": "积分项绝对值上限，单位 N·m。启用 hold_ki 时须为正。合计力矩达到总上限时，同方向积分停止增长。",
     "hold_error_limit_rad": "lock 模式允许的目标跟踪误差上限，单位 rad。任一所选轴的目标与当前编码器角差值超过此值，程序停止并尝试失能，不会重抓目标。它不是机械行程限制。"
   },
   "joints": {
@@ -26,22 +24,18 @@
       "friction_deadband_rad_s": 0.05,
       "hold_kp": 0.5,
       "hold_kd": 0.05,
-      "hold_ki": 0.0,
-      "hold_i_limit_nm": 0.0,
       "hold_error_limit_rad": 0.35
     },
     "j1": {
       "gravity_gain": 1.0,
-      "torque_limit_nm": 12.0,
+      "torque_limit_nm": 18.0,
       "damping_kd": 0.0,
       "torque_direction": 1,
       "friction_coulomb_nm": 0.0,
       "friction_viscous": 0.0,
       "friction_deadband_rad_s": 0.05,
-      "hold_kp": 8.0,
-      "hold_kd": 0.3,
-      "hold_ki": 0.0,
-      "hold_i_limit_nm": 0.0,
+      "hold_kp": 80.0,
+      "hold_kd": 3,
       "hold_error_limit_rad": 0.35
     },
     "j2": {
@@ -52,10 +46,8 @@
       "friction_coulomb_nm": 0.0,
       "friction_viscous": 0.0,
       "friction_deadband_rad_s": 0.6,
-      "hold_kp": 6.0,
-      "hold_kd": 0.6,
-      "hold_ki": 0.0,
-      "hold_i_limit_nm": 0.0,
+      "hold_kp": 80.0,
+      "hold_kd": 6.0,
       "hold_error_limit_rad": 0.6
     },
     "j3": {
@@ -66,24 +58,20 @@
       "friction_coulomb_nm": 0.6,
       "friction_viscous": 0.0,
       "friction_deadband_rad_s": 0.05,
-      "hold_kp": 1.0,
+      "hold_kp": 5.0,
       "hold_kd": 0.05,
-      "hold_ki": 0.0,
-      "hold_i_limit_nm": 0.0,
       "hold_error_limit_rad": 0.35
     },
     "j4": {
       "gravity_gain": 1.0,
       "torque_limit_nm": 1.0,
       "damping_kd": 0.0,
-      "torque_direction": 1,
-      "friction_coulomb_nm": 0.6,
+      "torque_direction": -1,
+      "friction_coulomb_nm": 0.3,
       "friction_viscous": 0.0,
       "friction_deadband_rad_s": 0.05,
-      "hold_kp": 5.0,
+      "hold_kp": 10.0,
       "hold_kd": 0.2,
-      "hold_ki": 0.0,
-      "hold_i_limit_nm": 0.0,
       "hold_error_limit_rad": 0.6
     },
     "j5": {
@@ -96,15 +84,13 @@
       "friction_deadband_rad_s": 0.05,
       "hold_kp": 0.0,
       "hold_kd": 0.0,
-      "hold_ki": 0.0,
-      "hold_i_limit_nm": 0.0,
       "hold_error_limit_rad": 0.35
     }
   },
   "usage_notes": [
     "重力项 = URDF 理论重力矩 × 命令行该轴 scale × 本文件 gravity_gain × torque_direction × 标定方向 × 启停斜坡。命令行 --scale-jN 覆盖该轴，未指定时使用全局 --scale。",
     "实际输出合计重力、正常阻尼、摩擦或 lock 的位置恢复与阻尼后，再限制到 torque_limit_nm 减去一个 MIT 力矩编码步长。LIMIT 表示合计请求已被截断。",
-    "free 模式使用 damping_kd 和摩擦参数。lock 模式使用 hold_kp、hold_kd 和可选的 hold_ki，关闭摩擦助力。超速制动清除积分，使用 gravity_trial.json 的速度保护范围和本文件的力矩上限。",
+    "free 模式使用 damping_kd 和摩擦参数。lock 模式使用 hold_kp 和 hold_kd，关闭摩擦助力。超速制动使用 gravity_trial.json 的速度保护范围和本文件的力矩上限。",
     "这些数值是调试参数，不是电机铭牌额定值或已验证的实机安全限值。一次只改少量参数，并保存新日志。"
   ]
 }
