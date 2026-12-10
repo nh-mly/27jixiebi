@@ -94,7 +94,7 @@ def select_motors(args, motors):
     if args.model:
         if args.all or args.scan or len(selected) != 1:
             raise ValueError("--model requires a single motor; edit --config for mixed models")
-        selected = [replace(selected[0], model=args.model)]
+        selected = [replace(selected[0], model=args.model, mit_profile=None)]
     return selected
 
 
@@ -164,7 +164,7 @@ def require_supported_python():
 
 def verify_limits(motor, config, timeout_ms):
     actual = tuple(motor.get_register_f32(rid, timeout_ms) for rid in (21, 22, 23))
-    expected = MODEL_LIMITS[config.model]
+    expected = config.mapping_limits
     if any(not math.isfinite(v) or not math.isclose(v, e, rel_tol=1e-4, abs_tol=0.001)
            for v, e in zip(actual, expected)):
         raise ValueError(f"PMAX/VMAX/TMAX mismatch: actual={actual} expected={expected}")
@@ -192,7 +192,7 @@ def collect(ctrl, configs, args, writer=None):
     active, blocked = [], []
     query = args.query or args.scan
     for config in configs:
-        motor = ctrl.add_damiao_motor(config.can_id, config.feedback_id, config.model)
+        motor = ctrl.add_damiao_motor(config.can_id, config.feedback_id, config.sdk_model)
         args._handles.append(motor)
         if query:
             try:

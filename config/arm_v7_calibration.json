@@ -79,7 +79,7 @@
     {
       "joint": "J1",
       "urdf_joint": "joint2",
-      "model": "10010L",
+      "model": "10010",
       "can_id": "0x01",
       "feedback_id": "0x11",
       "encoder_zero_rad": 0.0,

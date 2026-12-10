@@ -126,7 +126,7 @@ class LiveTests(unittest.TestCase):
     def test_motor_map_must_match_calibration(self):
         calibration = load_calibration()
         configs = load_config()[2]
-        calibration["joints"][1]["model"] = "10010"
+        calibration["joints"][1]["model"] = "10010L"
         with self.assertRaises(ValueError):
             check.check_mapping(configs, calibration)
 

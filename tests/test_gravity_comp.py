@@ -196,6 +196,22 @@ class CompensationTests(unittest.TestCase):
         self.assertLess(ctrl.events.index(("disable", 4)), ctrl.events.index(("close_bus",)))
         self.assertLess(ctrl.events.index(("close_bus",)), ctrl.events.index(("motor_close", 4)))
 
+    def test_free_j1_uses_verified_mit_profile(self):
+        args = ["--enable", "--mode", "free", "--transport", "dm-device",
+                "--scale", ".3", "--speed-limit", "1", "--show-torque", "j1", "j2"]
+        code, ctrl, out, err = self.run_comp(args)
+        self.assertEqual(code, 0, err)
+        self.assertIn("VERIFIED J1 model=10010 id=0x01 feedback=0x11 mit_profile=10010L", out)
+        self.assertIn(("add", 1, 17, "10010L"), ctrl.events)
+        self.assertIn(("add", 2, 18, "10010"), ctrl.events)
+        self.assertEqual([e[1] for e in ctrl.events if e[0] == "enable"], [1, 2])
+        self.assertTrue(all(e[1] in (1, 2) for e in self.control_events(ctrl)))
+
+        code, ctrl, _, err = self.run_comp(args, bad_limits=[1])
+        self.assertEqual(code, 2)
+        self.assertIn("expected=(12.5, 25.0, 200.0)", err)
+        self.assertEqual(self.control_events(ctrl), [])
+
     def test_multi_axis_order_and_cleanup(self):
         code, ctrl, _, err = self.run_comp(["--enable", "j4", "j3"])
         self.assertEqual(code, 0, err)
@@ -402,7 +418,7 @@ class CompensationTests(unittest.TestCase):
         policy = comp.load_policy(self.policy_path, self.tuning_path)
         for config in configs:
             gain = comp.brake_gain(config, policy, 5)
-            velocity_bound = policy["brake_abort_speed_rad_s"] + MODEL_LIMITS[config.model][1]/4095
+            velocity_bound = policy["brake_abort_speed_rad_s"] + config.mapping_limits[1]/4095
             self.assertGreaterEqual(gain, 0)
             self.assertLessEqual(gain, 5)
             quantization_bound = (gain+comp.MIT_KD_STEP)*velocity_bound+comp.torque_step(config)
@@ -460,7 +476,7 @@ class CompensationTests(unittest.TestCase):
         for frame in [e for e in ctrl.events if e[0] == "mit" and e[5] > 0]:
             self.assertEqual(frame[2:5], (0, 0, 0))
             self.assertEqual(frame[-1], 0)
-            bound = (frame[5]+comp.MIT_KD_STEP)*(2+MODEL_LIMITS[config.model][1]/4095)+comp.torque_step(config)
+            bound = (frame[5]+comp.MIT_KD_STEP)*(2+config.mapping_limits[1]/4095)+comp.torque_step(config)
             self.assertLessEqual(bound, policy["torque_cap_nm"][4])
         code, ctrl, out, err = self.run_comp(["--enable", "--speed-limit", "1", "j4"], run_speed=2.0)
         self.assertEqual(code, 2)
@@ -482,7 +498,7 @@ class CompensationTests(unittest.TestCase):
         for frame in frames:
             self.assertEqual(frame[2:5], (0, 0, 0))
             self.assertEqual(frame[-1], 0)
-            bound = (frame[5]+comp.MIT_KD_STEP)*(6+MODEL_LIMITS[config.model][1]/4095)+comp.torque_step(config)
+            bound = (frame[5]+comp.MIT_KD_STEP)*(6+config.mapping_limits[1]/4095)+comp.torque_step(config)
             self.assertLessEqual(bound, policy["torque_cap_nm"][4])
         code, ctrl, out, err = self.run_comp(["--enable", "--speed-limit", "3", "j4"], run_speed=6.0)
         self.assertEqual(code, 2)

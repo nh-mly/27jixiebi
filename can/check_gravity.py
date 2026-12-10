@@ -166,7 +166,7 @@ def run_live(args, model, calibration, view=None, *, controller_factory=None):
         factory = controller_factory or backend_factory(args)
         ctrl = factory(device, channel)
         for config in configs:
-            motor = ctrl.add_damiao_motor(config.can_id, config.feedback_id, config.model)
+            motor = ctrl.add_damiao_motor(config.can_id, config.feedback_id, config.sdk_model)
             handles.append(motor)
             verify_limits(motor, config, args.verify_timeout_ms)
             print("VERIFIED " + config.describe())

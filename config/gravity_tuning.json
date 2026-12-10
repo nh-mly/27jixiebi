@@ -28,13 +28,13 @@
     },
     "j1": {
       "gravity_gain": 1.0,
-      "torque_limit_nm": 18.0,
+      "torque_limit_nm": 25.0,
       "damping_kd": 0.0,
       "torque_direction": 1,
       "friction_coulomb_nm": 0.0,
       "friction_viscous": 0.0,
       "friction_deadband_rad_s": 0.05,
-      "hold_kp": 80.0,
+      "hold_kp": 100.0,
       "hold_kd": 3,
       "hold_error_limit_rad": 0.35
     },

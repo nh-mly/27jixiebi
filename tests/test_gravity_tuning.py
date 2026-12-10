@@ -202,7 +202,7 @@ class TuningTests(unittest.TestCase):
         policy = self.policy()
         config = self.configs[4]
         gain = comp.brake_gain(config, policy, 5)
-        velocity_bound = policy["brake_abort_speed_rad_s"]+comp.MODEL_LIMITS[config.model][1]/4095
+        velocity_bound = policy["brake_abort_speed_rad_s"]+config.mapping_limits[1]/4095
         self.assertLessEqual((gain+comp.MIT_KD_STEP)*velocity_bound+comp.torque_step(config), .3)
         with tempfile.TemporaryDirectory() as tmp:
             path, csv_path = Path(tmp)/"tuning.json", Path(tmp)/"brake.csv"

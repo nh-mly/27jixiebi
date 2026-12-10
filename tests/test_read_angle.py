@@ -124,6 +124,7 @@ class ReadoutTests(unittest.TestCase):
             queries = [i for i, e in enumerate(ctrl.events) if e == ("query", mid)]
             self.assertTrue(queries)
             self.assertLess(ctrl.events.index(("read", mid, 23)), queries[0])
+        self.assertIn("J1 model=10010 id=0x01 feedback=0x11 mit_profile=10010L PMAX/VMAX/TMAX=(12.5, 25.0, 200.0)", out)
         self.assertIn("J6 model=4310", out)
         self.assert_clean_close(ctrl)
 
@@ -240,7 +241,7 @@ class ReadoutTests(unittest.TestCase):
     def test_bad_config_rejected_before_hardware(self):
         base = json.loads(DEFAULT_CONFIG.read_text())
         cases = [[], {}, {"motors": []}, {"motors": [None]}]
-        for change in ({"joint": "J7"}, {"joint": []}, {"model": "unknown"}, {"can_id": True},
+        for change in ({"joint": "J7"}, {"joint": []}, {"model": "unknown"}, {"mit_profile": "unknown"}, {"can_id": True},
                        {"can_id": "0x100"},
                        {"can_id": "0x800"}, {"can_id": "-1"}, {"feedback_id": "0x00"}):
             cases.append({"motors": [{**base["motors"][0], **change}]})

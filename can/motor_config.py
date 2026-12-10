@@ -23,14 +23,26 @@ class MotorConfig:
     model: str
     can_id: int
     feedback_id: int
+    mit_profile: str | None = None
 
     @property
     def axis(self):
         return int(self.joint[1:])
 
+    @property
+    def sdk_model(self) -> str:
+        return self.mit_profile or self.model
+
+    @property
+    def mapping_limits(self) -> tuple[float, float, float]:
+        return MODEL_LIMITS[self.sdk_model]
+
     def describe(self):
-        return (f"{self.joint} model={self.model} id=0x{self.can_id:02X} "
-                f"feedback=0x{self.feedback_id:02X}")
+        description = (f"{self.joint} model={self.model} id=0x{self.can_id:02X} "
+                       f"feedback=0x{self.feedback_id:02X}")
+        if self.sdk_model != self.model:
+            description += f" mit_profile={self.sdk_model}"
+        return description
 
 
 def _can_id(value):
@@ -55,8 +67,13 @@ def load_config(path=DEFAULT_CONFIG):
             raise ValueError(f"invalid joint: {joint}; expected J0..J6")
         if model not in MODEL_LIMITS:
             raise ValueError(f"unsupported model: {model}; supported: {', '.join(MODEL_LIMITS)}")
+        profile = item.get("mit_profile")
+        if profile is not None:
+            profile = str(profile).upper()
+            if profile not in MODEL_LIMITS:
+                raise ValueError(f"{joint}: unsupported MIT profile: {profile}")
         motors.append(MotorConfig(joint, model, _can_id(item.get("can_id")),
-                                  _can_id(item.get("feedback_id"))))
+                                  _can_id(item.get("feedback_id")), profile))
         # The current motorbridge state ABI stores motor CAN ID in uint8.
         # Include ID zero, but do not claim arbitrary 11-bit command IDs
         # can be represented by the current state ABI.

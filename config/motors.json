@@ -10,7 +10,8 @@
     },
     {
       "joint": "J1",
-      "model": "10010L",
+      "model": "10010",
+      "mit_profile": "10010L",
       "can_id": "0x01",
       "feedback_id": "0x11"
     },

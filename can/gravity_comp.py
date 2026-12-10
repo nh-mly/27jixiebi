@@ -16,7 +16,7 @@ import sys
 import time
 
 from check_gravity import check_mapping, coherent_sample
-from motor_config import DEFAULT_CONFIG, MODEL_LIMITS, load_config
+from motor_config import DEFAULT_CONFIG, load_config
 from read_angle import backend_factory, nonnegative, positive, validate_transport, verify_limits
 from urdf_gravity import (ArmModel, DEFAULT_CALIBRATION, DEFAULT_URDF, ROOT,
                           cross, dot, encoder_to_q, load_calibration, parse_output_joints, vector)
@@ -182,7 +182,7 @@ def load_policy(path, tuning_path=DEFAULT_TUNING):
 
 def torque_step(config):
     """Classic Damiao MIT tau is a 12-bit signed-range mapped field."""
-    return 2*MODEL_LIMITS[config.model][2]/4095
+    return 2*config.mapping_limits[2]/4095
 
 
 def j5_peak_bound(model):
@@ -211,11 +211,12 @@ def prepare(args, model, calibration, configs, policy):
         policy["brake_abort_speed_rad_s"] = max(policy["brake_abort_speed_rad_s"], 2*args.speed_limit)
     for axis in range(6):
         cap, step = policy["torque_cap_nm"][axis], torque_step(configs[axis])
-        if cap <= step or cap > MODEL_LIMITS[configs[axis].model][2]:
+        _, velocity_range, torque_range = configs[axis].mapping_limits
+        if cap <= step or cap > torque_range:
             raise ValueError(f"J{axis}: cap must exceed one MIT step and not exceed verified mapping range")
         record = policy["joint_tuning"][axis]
         if (record["friction_coulomb_nm"] or record["friction_viscous"]) and (
-                record["friction_deadband_rad_s"] < 2*MODEL_LIMITS[configs[axis].model][1]/4095):
+                record["friction_deadband_rad_s"] < 2*velocity_range/4095):
             raise ValueError(f"J{axis}: friction deadband must be >= one velocity encoding step")
     if args.enable and 5 in args.axes:
         peak = j5_peak_bound(model)*args.axis_scales[5]*policy["joint_tuning"][5]["gravity_gain"]
@@ -292,7 +293,7 @@ def brake_gain(config, policy, requested):
     not a hardware torque limiter or a guarantee between feedback samples.
     """
     cap = policy["torque_cap_nm"][config.axis]
-    velocity_bound = policy["brake_abort_speed_rad_s"] + MODEL_LIMITS[config.model][1]/4095
+    velocity_bound = policy["brake_abort_speed_rad_s"] + config.mapping_limits[1]/4095
     gain_bound = (cap-torque_step(config))/velocity_bound
     allowed = max(0, min(requested, gain_bound)-MIT_KD_STEP)
     return math.floor(allowed/MIT_KD_STEP)*MIT_KD_STEP
@@ -758,7 +759,7 @@ def main(argv=None, *, controller_factory=None):
         factory = controller_factory or backend_factory(args)
         ctrl = factory(device, channel)
         for config in configs:
-            motor = ctrl.add_damiao_motor(config.can_id, config.feedback_id, config.model)
+            motor = ctrl.add_damiao_motor(config.can_id, config.feedback_id, config.sdk_model)
             motors.append(motor)
             verify_motor(motor, config, args)
             print("VERIFIED " + config.describe())
