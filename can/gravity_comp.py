@@ -18,6 +18,7 @@ import time
 from check_gravity import check_mapping, coherent_sample
 from motor_config import DEFAULT_CONFIG, load_config
 from read_angle import backend_factory, nonnegative, positive, validate_transport, verify_limits
+from teleop_follow import FollowTargets, load_limits
 from urdf_gravity import (ArmModel, DEFAULT_CALIBRATION, DEFAULT_URDF, ROOT,
                           cross, dot, encoder_to_q, load_calibration, parse_output_joints, vector)
 
@@ -26,6 +27,7 @@ DEFAULT_TUNING = ROOT / "config/gravity_tuning.json"
 FRICTION_DEFAULTS = {"friction_coulomb_nm": 0.0, "friction_viscous": 0.0,
                      "friction_deadband_rad_s": 0.05}
 HOLD_DEFAULTS = {"hold_kp": 0.0, "hold_kd": 0.0, "hold_error_limit_rad": 0.35}
+POSITION_MODES = ("lock", "follow")
 
 
 class StopTrial(RuntimeError):
@@ -41,12 +43,19 @@ MIT_KD_STEP = MIT_KD_MAX/4095
 
 
 def parse_args(argv=None):
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from rm_comm.teleop import add_link_arguments
+
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--enable", action="store_true", help="enable/send to selected motors only")
-    p.add_argument("--mode", choices=("free", "lock"), default="free",
-                   help="free: gravity/drag assist; lock: capture and hold current selected-joint pose")
-    p.add_argument("--hold-kp", type=nonnegative, help="override selected joints' lock stiffness, N.m/rad")
-    p.add_argument("--hold-kd", type=nonnegative, help="override selected joints' lock damping, N.m/(rad/s)")
+    p.add_argument("--mode", choices=("free", *POSITION_MODES), default="free",
+                   help="free: gravity/drag assist; lock: hold current pose; follow: track LAN targets")
+    p.add_argument("--hold-kp", type=nonnegative, help="override selected joints' position stiffness, N.m/rad")
+    p.add_argument("--hold-kd", type=nonnegative, help="override selected joints' position damping, N.m/(rad/s)")
+    add_link_arguments(p, sender=False, required=False)
+    p.add_argument("--follow-config", type=Path, help="measured per-axis limits for follow mode")
+    p.add_argument("--follow-wait", type=positive, default=30.0, help="seconds to wait for operator engagement")
     offline = p.add_mutually_exclusive_group()
     offline.add_argument("--zero", action="store_true", help="offline model-zero calculation")
     offline.add_argument("--q", help="offline six URDF angles in radians; use --q=...")
@@ -85,10 +94,15 @@ def parse_args(argv=None):
         args.axes = parse_output_joints(args.joints)
         args.axis_scales = [getattr(args, f"scale_j{i}") if getattr(args, f"scale_j{i}") is not None
                             else args.scale for i in range(6)]
-        if args.mode == "lock" and 5 in args.axes:
-            raise ValueError("lock mode currently supports J0..J4 only; explicitly select joints, e.g. j4")
-        if args.mode != "lock" and (args.hold_kp is not None or args.hold_kd is not None):
-            raise ValueError("--hold-kp/--hold-kd require --mode lock")
+        if args.mode in POSITION_MODES and 5 in args.axes:
+            raise ValueError(f"{args.mode} mode supports J0..J4 only; explicitly select joints, e.g. j4")
+        if args.mode == "free" and (args.hold_kp is not None or args.hold_kd is not None):
+            raise ValueError("--hold-kp/--hold-kd require --mode lock or follow")
+        if args.mode == "follow":
+            if args.zero or args.q is not None:
+                raise ValueError("follow requires live feedback; use rm_comm.teleop preview for network-only checks")
+            if not (args.bind_ip and args.peer_ip and args.follow_config):
+                raise ValueError("follow requires --bind-ip, --peer-ip and --follow-config")
         args.inverted = parse_output_joints(args.invert.split(",")) if args.invert else ()
         if not set(args.inverted) <= set(args.axes):
             raise ValueError("--invert may name selected output joints only")
@@ -105,7 +119,7 @@ def parse_args(argv=None):
             raise ValueError("--ramp must be 0.1..3 seconds and <= a finite nonzero --duration")
         if args.enable and (args.zero or args.q is not None):
             raise ValueError("offline --zero/--q cannot be used with --enable")
-        if args.enable and args.mode != "lock" and all(args.axis_scales[i] == 0 for i in args.axes):
+        if args.enable and args.mode == "free" and all(args.axis_scales[i] == 0 for i in args.axes):
             raise ValueError("--enable in free mode requires a positive gravity scale on a selected joint")
         if args.csv and (args.zero or args.q is not None):
             raise ValueError("--csv is for live readout/trial only")
@@ -199,8 +213,8 @@ def prepare(args, model, calibration, configs, policy):
         for key in ("hold_kp", "hold_kd"):
             if getattr(args, key) is not None:
                 record[key] = getattr(args, key)
-        if args.mode == "lock" and (record["hold_kp"] <= 0 or record["hold_kd"] <= 0):
-            raise ValueError(f"J{axis}: lock requires hold_kp>0 and hold_kd>0; "
+        if args.mode in POSITION_MODES and (record["hold_kp"] <= 0 or record["hold_kd"] <= 0):
+            raise ValueError(f"J{axis}: {args.mode} requires hold_kp>0 and hold_kd>0; "
                              "set tuning or --hold-kp/--hold-kd before enabling")
     if args.speed_limit is not None:
         if not policy["brake_stop_speed_rad_s"] < args.speed_limit <= 3.0:
@@ -231,13 +245,15 @@ def prepare(args, model, calibration, configs, policy):
     print("OUTPUT REQUESTED: preflight first; no motors enabled yet" if args.enable else
           "PREVIEW ONLY: no enable, disable, mode write or MIT control")
     print("All J0..J5 read/computed; selected=" + ",".join(f"J{i}" for i in args.axes))
-    print(f"Mode={args.mode}; " + ("capture current pose before enable; software PD; friction assist OFF; "
-          "normal damping_kd replaced by hold_kd" if args.mode == "lock" else "free gravity and drag assist"))
+    print(f"Mode={args.mode}; " + ("start at the current pose; software PD; friction assist OFF; "
+          "normal damping_kd replaced by hold_kd" if args.mode in POSITION_MODES else "free gravity and drag assist"))
     duration_text = f"{args.duration:g}s" if args.duration else "unlimited (Ctrl+C to stop)"
     print(f"scale={args.scale:g} (global default) duration={duration_text} ramp={args.ramp:g}s; "
           "MIT kp=kd=0 in normal mode; gravity+position+damping+friction share total torque cap; no homing")
     print(f"Tuning file: {args.tuning} (loaded once; restart after edits)")
-    print(f"Overspeed >{policy['max_speed_rad_s']:g}rad/s: p=v=tau_ff=kp=0, "
+    trigger = ("Follow per-axis overspeed" if args.mode == "follow"
+               else f"Overspeed >{policy['max_speed_rad_s']:g}rad/s")
+    print(f"{trigger}: p=v=tau_ff=kp=0, "
           f"request Kd={args.brake_kd:g}, bounded by torque caps; no automatic compensation restart")
     print(f"Braking abort speed >= {policy['brake_abort_speed_rad_s']:g}rad/s; "
           "applied Kd accounts for this envelope")
@@ -319,10 +335,10 @@ def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_fa
     # Per-axis scales affect gravity; damping, friction and lock gains are independent.
     velocities = [0.0]*6 if velocities is None else vector(velocities, 6)
     encoder = vector(encoder, 6)
-    locked = args.mode == "lock"
-    if locked:
+    position_control = args.mode in POSITION_MODES
+    if position_control:
         if target_encoder is None:
-            raise StopTrial("lock target not captured; refusing output")
+            raise StopTrial(f"{args.mode} target not captured; refusing output")
         target_encoder = vector(target_encoder, 6)
     q = encoder_to_q(encoder, calibration)
     torques = model.evaluate(q)["hold_torque"]
@@ -335,15 +351,15 @@ def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_fa
         # Motor-coordinate software damping is independent of gravity sign
         # and global gravity scale. Sum first, then clamp the total, so normal
         # damping cannot silently bypass the torque cap through native Kd.
-        error = target_encoder[axis]-encoder[axis] if locked else 0.0
-        if locked and abs(error) > record["hold_error_limit_rad"]:
-            raise StopTrial(f"J{axis}: lock tracking error exceeds hold_error_limit_rad; target not recaptured")
-        position_nm = record["hold_kp"]*error*ramp_factor if locked else 0.0
-        damping_gain = record["hold_kd"] if locked else record["damping_kd"]
+        error = target_encoder[axis]-encoder[axis] if position_control else 0.0
+        if position_control and abs(error) > record["hold_error_limit_rad"]:
+            raise StopTrial(f"J{axis}: {args.mode} tracking error exceeds hold_error_limit_rad")
+        position_nm = record["hold_kp"]*error*ramp_factor if position_control else 0.0
+        damping_gain = record["hold_kd"] if position_control else record["damping_kd"]
         damping_nm = -damping_gain*velocities[axis]*ramp_factor
         # Velocity-following friction assist can encourage drift. Disable it
         # in lock mode instead of fighting it with another control term.
-        friction_nm = 0.0 if locked else friction_torque(velocities[axis], record)*ramp_factor
+        friction_nm = 0.0 if position_control else friction_torque(velocities[axis], record)*ramp_factor
         requested = gravity_nm+position_nm+damping_nm+friction_nm
         # Reserve one entire code step for native floating-point/quantization
         # error. The documented cap bounds estimated decoded wire torque too.
@@ -357,9 +373,9 @@ def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_fa
         rows.append(dict(axis=axis, model_nm=torques[axis], candidate_nm=requested,
                          command_nm=command, limited=command != requested,
                          gravity_nm=gravity_nm, damping_nm=damping_nm, friction_nm=friction_nm,
-                         position_nm=position_nm, target_encoder_rad=target_encoder[axis] if locked else "",
-                         error_rad=error if locked else "", hold_kp=record["hold_kp"] if locked else 0.0,
-                         hold_kd=record["hold_kd"] if locked else 0.0,
+                         position_nm=position_nm, target_encoder_rad=target_encoder[axis] if position_control else "",
+                         error_rad=error if position_control else "", hold_kp=record["hold_kp"] if position_control else 0.0,
+                         hold_kd=record["hold_kd"] if position_control else 0.0,
                          friction_coulomb_nm=record["friction_coulomb_nm"],
                          friction_viscous=record["friction_viscous"],
                          friction_deadband_rad_s=record["friction_deadband_rad_s"],
@@ -410,7 +426,7 @@ def open_log(path, axes, *, show_torque=False):
 
 class Trial:
     def __init__(self, args, model, calibration, configs, policy, signs, ctrl, motors,
-                 writer=None, log_handle=None):
+                 writer=None, log_handle=None, *, follow=None):
         self.args, self.model, self.calibration = args, model, calibration
         self.configs, self.policy, self.signs = configs, policy, signs
         self.ctrl, self.motors, self.writer = ctrl, motors, writer
@@ -420,9 +436,17 @@ class Trial:
         self.run_started = None
         self.last_ramp_factor = 0.0
         self.target_encoder = None
+        self.follow = follow
 
     def capture_target(self, sample):
-        if self.args.mode == "lock":
+        if self.follow is not None:
+            print("FOLLOW WAIT: align arms, release the small-arm button, then press and hold", flush=True)
+            self.follow.wait(self.args.follow_wait)
+            sample = self.initial_pose()
+            self.follow.seed(encoder_to_q(sample["encoder_rad"], self.calibration))
+            self.target_encoder = vector(sample["encoder_rad"], 6)
+            print("FOLLOW READY: local reference starts at the measured pose", flush=True)
+        elif self.args.mode == "lock":
             if self.target_encoder is not None:
                 raise StopTrial("lock target may only be captured once per run")
             self.target_encoder = vector(sample["encoder_rad"], 6)
@@ -441,6 +465,8 @@ class Trial:
 
     def guard(self, sample, snapshots, phase, expected_enabled=(), *, allow_brake=False, braking=False):
         enabled = set(expected_enabled)
+        if self.follow is not None:
+            self.follow.check_pose(encoder_to_q(sample["encoder_rad"], self.calibration))
         for axis, snapshot in enumerate(snapshots):
             state = snapshot.state
             if max(state.t_mos, state.t_rotor) > self.policy["max_temperature_c"]:
@@ -449,21 +475,24 @@ class Trial:
                 expected = 1 if axis in enabled else 0
                 if state.status_code != expected:
                     raise StopTrial(f"J{axis}: expected status {expected}, got {state.status_code} ({phase})")
-            if (self.args.mode == "lock" and self.target_encoder is not None and
+            if (self.args.mode in POSITION_MODES and self.target_encoder is not None and
                     axis in self.args.axes and not braking and
                     abs(self.target_encoder[axis]-state.pos) > self.policy["joint_tuning"][axis]["hold_error_limit_rad"]):
-                raise StopTrial(f"J{axis}: lock tracking error exceeds hold_error_limit_rad; target not recaptured")
+                raise StopTrial(f"J{axis}: {self.args.mode} tracking error exceeds hold_error_limit_rad")
         # Evaluate all health checks first: a fault, lost axis, unselected
         # overspeed must never be hidden by a braking event.
         overspeed = []
         for axis, snapshot in enumerate(snapshots):
             speed = abs(snapshot.state.vel)
+            speed_limit = self.policy["max_speed_rad_s"]
+            if self.follow is not None and axis in self.follow.limits:
+                speed_limit = self.follow.limits[axis].actual_speed_rad_s
             if axis in enabled and (allow_brake or braking):
                 if speed >= self.policy["brake_abort_speed_rad_s"]:
                     raise StopTrial(f"J{axis}: speed outside braking envelope; external support/stop required")
-                if not braking and speed > self.policy["max_speed_rad_s"]:
+                if not braking and speed > speed_limit:
                     overspeed.append(axis)
-            elif speed > self.policy["max_speed_rad_s"]:
+            elif speed > speed_limit:
                 raise StopTrial(f"J{axis}: speed exceeds trial limit")
         if overspeed:
             raise Overspeed("overspeed: " + ",".join(f"J{i}" for i in overspeed))
@@ -481,6 +510,8 @@ class Trial:
         deadline, stable_since, previous = time.monotonic()+5.0, None, None
         last_reason = "waiting for all six axes"
         while time.monotonic() < deadline:
+            if self.follow is not None and self.follow.receiver.started:
+                self.follow.check_link()
             self.poll()
             try:
                 sample, snapshots = self.sample()
@@ -489,7 +520,7 @@ class Trial:
                 time.sleep(1/self.args.hz)
                 continue
             self.guard(sample, snapshots, "preflight")
-            if not self.args.enable and self.args.mode != "lock":
+            if not self.args.enable and self.args.mode == "free":
                 return sample
             if previous is None or max(abs(a-b) for a, b in zip(sample["encoder_rad"], previous)) > 0.02:
                 previous, stable_since = sample["encoder_rad"].copy(), time.monotonic()
@@ -521,17 +552,23 @@ class Trial:
         for axis in self.args.axes:
             sample, snapshots = self.sample()
             self.guard(sample, snapshots, "before enable", armed)
+            if self.follow is not None:
+                self.follow.check_link()
             # Track before any potentially partial native write, so failed
             # enable calls still lead to selected-axis disable attempts.
             self.attempted.append(axis)
             previous_sequence = snapshots[axis].feedback_sequence
             self.motors[axis].send_mit(0, 0, 0, 0, 0)
+            if self.follow is not None:
+                self.follow.check_link()
             self.motors[axis].enable()
             self.last_commands[axis] = 0.0
             deadline = time.monotonic()+0.5
             while time.monotonic() < deadline:
                 self.poll()
                 sample, snapshots = self.sample()
+                if self.follow is not None:
+                    self.follow.check_link()
                 if sample["status"][axis] == 1 and snapshots[axis].feedback_sequence > previous_sequence:
                     self.guard(sample, snapshots, "enable acknowledgement", armed+[axis])
                     armed.append(axis)
@@ -563,6 +600,13 @@ class Trial:
             elapsed = time.monotonic()-start
             command_deadline = time.monotonic()+min(self.policy["max_loop_gap_s"],
                                                    self.args.stale_after-max(sample["ages_s"]))
+            if self.follow is not None:
+                reference = self.follow.step(1 / self.args.hz)
+                self.target_encoder = [
+                    zero + sign * angle for zero, sign, angle in
+                    zip(self.calibration["encoder_zero_rad"], self.calibration["position_sign"], reference)
+                ]
+                command_deadline = min(command_deadline, self.follow.receiver.deadline)
             factor = min(1.0, elapsed/self.args.ramp) if self.args.enable else 1.0
             q, rows = calculate(self.model, self.calibration, self.configs, self.policy,
                                 self.args, self.signs, sample["encoder_rad"], factor,
@@ -572,6 +616,11 @@ class Trial:
                 self.last_ramp_factor = factor
             self.write_log(elapsed, "enabled" if self.args.enable else "preview", factor, sample, q, rows)
             if time.monotonic()-last_print >= 1/self.args.rate:
+                if self.follow is not None:
+                    print("FOLLOW (model rad): " + " | ".join(
+                        f"J{i} requested={self.follow.command.target_rad[i]:+.4f} "
+                        f"reference={self.follow.reference[i]:+.4f} measured={q[i]:+.4f}"
+                        for i in self.args.axes), flush=True)
                 print_rows(q, rows, self.args.enable, sample.get("feedback_torques"))
                 last_print = time.monotonic()
                 if self.log_handle:
@@ -741,6 +790,7 @@ class Trial:
 def main(argv=None, *, controller_factory=None):
     args = parse_args(argv)
     ctrl, motors, handle, trial = None, [], None, None
+    follow, link = None, None
     code, normal = 2, False
     try:
         model, calibration = ArmModel(args.urdf), load_calibration(args.calibration)
@@ -748,6 +798,21 @@ def main(argv=None, *, controller_factory=None):
         configs = check_mapping(configs, calibration)
         policy = load_policy(args.policy, args.tuning)
         signs = prepare(args, model, calibration, configs, policy)
+        if args.mode == "follow":
+            from rm_comm.teleop import open_link, open_receiver
+
+            limits = load_limits(args.follow_config, args.axes, policy)
+            for axis, limit in limits.items():
+                zero = calibration["encoder_zero_rad"][axis]
+                sign = calibration["position_sign"][axis]
+                endpoint_max = max(abs(zero + sign * angle) for angle in (limit.min_rad, limit.max_rad))
+                if endpoint_max > configs[axis].mapping_limits[0]:
+                    raise ValueError(f"J{axis}: follow limits exceed the encoder position range")
+                print(f"FOLLOW J{axis}: {limit}")
+            policy["brake_stop_speed_rad_s"] = min(
+                policy["brake_stop_speed_rad_s"], min(limit.actual_speed_rad_s for limit in limits.values()) / 4)
+            link = open_link(args)
+            follow = FollowTargets(open_receiver(args, link, args.axes, require_release=True), limits)
         if args.zero or args.q is not None:
             q = vector(args.q.split(","), 6) if args.q is not None else [0]*6
             encoder = [z+s*angle for z, s, angle in zip(calibration["encoder_zero_rad"], calibration["position_sign"], q)]
@@ -763,7 +828,7 @@ def main(argv=None, *, controller_factory=None):
             motors.append(motor)
             verify_motor(motor, config, args)
             print("VERIFIED " + config.describe())
-        trial = Trial(args, model, calibration, configs, policy, signs, ctrl, motors, writer, handle)
+        trial = Trial(args, model, calibration, configs, policy, signs, ctrl, motors, writer, handle, follow=follow)
         trial.run()
         code, normal = 0, True
     except Overspeed as exc:
@@ -780,7 +845,7 @@ def main(argv=None, *, controller_factory=None):
         print(f"STOP: {exc}", file=sys.stderr)
         code = 2
     finally:
-        if trial is not None and not trial.stop(normal):
+        if trial is not None and not trial.stop(normal and follow is None):
             code = 2
         if ctrl is not None:
             try:
@@ -798,6 +863,8 @@ def main(argv=None, *, controller_factory=None):
                     code = 2
         if handle:
             handle.close()
+        if link is not None:
+            link.close()
     return code
 
 

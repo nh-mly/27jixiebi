@@ -1,0 +1,10 @@
+{
+  "referee_port": null,
+  "video_port": null,
+  "referee_timeout_s": 1.5,
+  "vt13_timeout_s": 0.15,
+  "command_timeout_s": 0.25,
+  "vt13_crc_byte_order": "little",
+  "command_joint_mask": 63,
+  "feedback_hz": 10
+}

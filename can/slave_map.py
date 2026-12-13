@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import json
+import math
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -72,12 +73,12 @@ def _parse_yaml(text: str) -> dict[str, dict[str, float]]:
     return out
 
 
-def load(path: str | Path | None) -> JointMap:
-    """从 `.yaml` 或 `.json` 读取；路径为空或文件不存在时返回恒等映射。"""
-    if path is None:
-        return JointMap.identity()
-    file = Path(path).expanduser()
-    if not file.is_file():
+def load(path: str | Path | None, *, strict=False) -> JointMap:
+    """Load a display map or require all six finite, signed axes for control."""
+    file = Path(path).expanduser() if path is not None else None
+    if file is None or not file.is_file():
+        if strict:
+            raise ValueError(f"teleoperation requires a joint map file: {path}")
         return JointMap.identity()
 
     text = file.read_text(encoding="utf-8")
@@ -88,6 +89,10 @@ def load(path: str | Path | None) -> JointMap:
 
     sign_cfg = data.get("sign", {})
     zero_cfg = data.get("zero", {})
+    if strict and (set(sign_cfg) != set(JOINT_NAMES) or set(zero_cfg) != set(JOINT_NAMES)):
+        raise ValueError("teleoperation requires sign and zero for joint1..joint6")
     sign = tuple(float(sign_cfg.get(name, 1.0)) for name in JOINT_NAMES)
     zero = tuple(float(zero_cfg.get(name, 0.0)) for name in JOINT_NAMES)
+    if strict and (any(s not in (-1, 1) for s in sign) or not all(map(math.isfinite, zero))):
+        raise ValueError("teleoperation joint signs must be +/-1 and offsets must be finite")
     return JointMap(sign=sign, zero=zero)

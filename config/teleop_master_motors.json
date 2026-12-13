@@ -1,0 +1,12 @@
+{
+  "device": "usb2canfd",
+  "channel": "0",
+  "motors": [
+    {"joint": "J0", "model": "4310", "can_id": "0x01", "feedback_id": "0x11"},
+    {"joint": "J1", "model": "4310", "can_id": "0x02", "feedback_id": "0x12"},
+    {"joint": "J2", "model": "4310", "can_id": "0x03", "feedback_id": "0x13"},
+    {"joint": "J3", "model": "4310", "can_id": "0x04", "feedback_id": "0x14"},
+    {"joint": "J4", "model": "4310", "can_id": "0x05", "feedback_id": "0x15"},
+    {"joint": "J5", "model": "4310", "can_id": "0x06", "feedback_id": "0x16"}
+  ]
+}
