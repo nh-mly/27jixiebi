@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "robot": "Custom controller 2",
+  "free_damping": "motor",
+  "purpose": "小臂调试初值。--small-arm 自由补偿不使用 max_speed_rad_s 和 brake_*，这些字段留给位置模式和独立短测。",
+  "max_speed_rad_s": 0.5,
+  "brake_abort_speed_rad_s": 1.0,
+  "brake_timeout_s": 1.0,
+  "brake_stop_speed_rad_s": 0.05,
+  "brake_settle_s": 0.1,
+  "max_temperature_c": 55,
+  "max_loop_gap_s": 0.12
+}

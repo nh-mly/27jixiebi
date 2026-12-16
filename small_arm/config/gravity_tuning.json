@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "robot": "Custom controller 2",
+  "description": "小臂自由补偿初值。力矩上限和阻尼来自 pc-sim 电机表和 control.json。摩擦助力和位置保持默认关闭。",
+  "joints": {
+    "j0": {"gravity_gain": 1, "torque_limit_nm": 3, "damping_kd": 0.07, "torque_direction": 1},
+    "j1": {"gravity_gain": 1, "torque_limit_nm": 9, "damping_kd": 0.07, "torque_direction": 1},
+    "j2": {"gravity_gain": 1, "torque_limit_nm": 3, "damping_kd": 0.07, "torque_direction": 1},
+    "j3": {"gravity_gain": 1, "torque_limit_nm": 3, "damping_kd": 0.07, "torque_direction": 1},
+    "j4": {"gravity_gain": 1, "torque_limit_nm": 0.8, "damping_kd": 0.07, "torque_direction": 1},
+    "j5": {"gravity_gain": 1, "torque_limit_nm": 0.8, "damping_kd": 0.07, "torque_direction": 1}
+  }
+}

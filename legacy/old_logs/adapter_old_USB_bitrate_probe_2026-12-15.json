@@ -1,0 +1,38 @@
+{
+  "results": [
+    {
+      "bitrate": 1000000,
+      "configured": true,
+      "enabled": true,
+      "rx": 0
+    },
+    {
+      "bitrate": 500000,
+      "configured": false,
+      "enabled": true,
+      "rx": 0
+    },
+    {
+      "bitrate": 250000,
+      "configured": false,
+      "enabled": true,
+      "rx": 0
+    },
+    {
+      "bitrate": 125000,
+      "configured": false,
+      "enabled": true,
+      "rx": 0
+    },
+    {
+      "bitrate": 2000000,
+      "configured": true,
+      "enabled": true,
+      "rx": 0
+    }
+  ],
+  "events": [],
+  "original_bitrate": 1000000,
+  "restored": true,
+  "note": "Only state requests for IDs 0..8. Adapter runtime bitrate changed and restored; no motor writes."
+}

@@ -1,0 +1,173 @@
+{
+  "counts": {
+    "rx": 0,
+    "tx": 12,
+    "error": 11
+  },
+  "events": [
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 1,
+      "data": "00 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "0e 10 00 00 00 00 80 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "01 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "02 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "03 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "04 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "05 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "01 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "02 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "03 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "04 00 cc 00 00 00 00 00"
+    },
+    {
+      "kind": "error",
+      "id": "0x1ffffff",
+      "channel": 0,
+      "ack": 0,
+      "data": "00 00 00 00 00 00 80 00"
+    },
+    {
+      "kind": "tx",
+      "id": "0x7ff",
+      "channel": 0,
+      "ack": 0,
+      "data": "05 00 cc 00 00 00 00 00"
+    }
+  ],
+  "sdk": "official v1.0.0",
+  "channel": 0,
+  "note": "Only motor state requests; no motor enable/disable/write."
+}
