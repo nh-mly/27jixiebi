@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package rm_comm.teleop.v1;
+
+service Teleop {
+  rpc Exchange(stream Target) returns (stream Challenge);
+}
+
+message Challenge {
+  bytes nonce = 1;
+}
+
+message Target {
+  bytes nonce = 1;
+  // Existing V1 ArmCommand encoding, with model angles in radians.
+  bytes command = 2;
+}

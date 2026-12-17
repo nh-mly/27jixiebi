@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "description": "小臂 J0..J5 -> 大臂 CAN0..CAN5 主从映射：target = sign * small_raw + zero。zero 由一次对应姿态计算，sign 需通过小幅运动确认；如方向相反把对应 sign 改为 -1 并按同一姿态重算 zero = big_pose - sign * small_pose。",
+  "source_pose": {
+    "small_arm_rad": [-1.20108, -0.01888, -1.46620, -2.90017, -0.03010, 2.85527],
+    "big_arm_rad": [0.6949, 0.1123, 0.0769, -3.0356, -0.0475, 2.9963],
+    "big_arm_can_ids": [0, 1, 2, 3, 4, 5],
+    "verified": false
+  },
+  "sign": {
+    "joint1": 1.0,
+    "joint2": 1.0,
+    "joint3": -1.0,
+    "joint4": 1.0,
+    "joint5": -1.0,
+    "joint6": 1.0
+  },
+  "zero": {
+    "joint1": 1.89598,
+    "joint2": 0.13118,
+    "joint3": 1.54310,
+    "joint4": -0.13543,
+    "joint5": -0.01740,
+    "joint6": 0.14103
+  }
+}

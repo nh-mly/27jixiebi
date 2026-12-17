@@ -1,0 +1,8 @@
+__pycache__/
+*.pyc
+*.o
+*.exe
+.venv/
+*.egg-info/
+build/
+/legacy/dual_pc_teleop/vendor/

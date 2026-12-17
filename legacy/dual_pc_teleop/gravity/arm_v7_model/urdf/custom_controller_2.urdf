@@ -1,0 +1,365 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- This URDF was automatically created by SolidWorks to URDF Exporter! Originally created by Stephen Brawner (brawner@gmail.com) 
+     Commit Version: 1.6.0-4-g7f85cfe  Build Version: 1.6.7995.38578
+     For more information, please see http://wiki.ros.org/sw_urdf_exporter -->
+<robot
+  name="Custom controller 2">
+  <link
+    name="base_link">
+    <inertial>
+      <origin
+        xyz="-0.0020648824059159 -0.0483259752249307 0.0220758917860465"
+        rpy="0 0 0" />
+      <mass
+        value="0.685533358415089" />
+      <inertia
+        ixx="0.00142964497349421"
+        ixy="-6.49649698596732E-05"
+        ixz="7.01829499801152E-05"
+        iyy="0.000659798761983612"
+        iyz="0.000291872723860894"
+        izz="0.00148198926908013" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/base_link.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link
+    name="link1">
+    <inertial>
+      <origin
+        xyz="-0.00270665002011805 -0.0603409717205459 0.0474052303174662"
+        rpy="0 0 0" />
+      <mass
+        value="0.45030150737404" />
+      <inertia
+        ixx="0.000247620414119162"
+        ixy="1.86066759870971E-06"
+        ixz="-4.95654466088711E-06"
+        iyy="0.000242086065969708"
+        iyz="3.86592218746944E-05"
+        izz="0.000279799285216988" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link1.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint1"
+    type="continuous">
+    <origin
+      xyz="0 0 0.0459"
+      rpy="0 0 0" />
+    <parent
+      link="base_link" />
+    <child
+      link="link1" />
+    <axis
+      xyz="0 0 -1" />
+  </joint>
+  <link
+    name="link2">
+    <inertial>
+      <origin
+        xyz="0.03020000 0.05190000 -0.00530000"
+        rpy="0 0 0" />
+      <mass
+        value="0.42860000" />
+      <inertia
+        ixx="0.000121370365242544"
+        ixy="8.95584440559856E-09"
+        ixz="6.20542612145539E-06"
+        iyy="0.000368352280556466"
+        iyz="-8.65327415218851E-08"
+        izz="0.000414848378846119" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link2.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint2"
+    type="continuous">
+    <origin
+      xyz="0 -0.061 0.06"
+      rpy="1.5708 -1.5708 0" />
+    <parent
+      link="link1" />
+    <child
+      link="link2" />
+    <axis
+      xyz="0 0 1" />
+  </joint>
+  <link
+    name="link3">
+    <inertial>
+      <origin
+        xyz="0.07410000 0.00010000 -0.04640000"
+        rpy="0 0 0" />
+      <mass
+        value="0.34870000" />
+      <inertia
+        ixx="0.000169399001494015"
+        ixy="4.85800384873635E-08"
+        ixz="3.01432336839033E-05"
+        iyy="0.000219740011749533"
+        iyz="-8.93626640850087E-09"
+        izz="0.0002166650643973" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link3.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint3"
+    type="continuous">
+    <origin
+      xyz="0.12 0 -0.014"
+      rpy="0 0 0" />
+    <parent
+      link="link2" />
+    <child
+      link="link3" />
+    <axis
+      xyz="0 0 1" />
+  </joint>
+  <link
+    name="link4">
+    <inertial>
+      <origin
+        xyz="0.00120000 -0.13480000 0.13520000"
+        rpy="0 0 0" />
+      <mass
+        value="0.07570000" />
+      <inertia
+        ixx="8.42245362405999E-05"
+        ixy="5.60162581889816E-09"
+        ixz="3.77959060730448E-08"
+        iyy="5.88015608463243E-05"
+        iyz="2.32490062563671E-05"
+        izz="6.49573700859335E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link4.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint4"
+    type="continuous">
+    <origin
+      xyz="0.067 0 -0.047"
+      rpy="-1.5707963267949 0 -1.5707963267949" />
+    <parent
+      link="link3" />
+    <child
+      link="link4" />
+    <axis
+      xyz="0 0 -1" />
+  </joint>
+  <link
+    name="link5">
+    <inertial>
+      <origin
+        xyz="-0.02300000 -0.09960000 0.00910000"
+        rpy="0 0 0" />
+      <mass
+        value="0.07200000" />
+      <inertia
+        ixx="4.93016997225178E-05"
+        ixy="7.18080465583859E-07"
+        ixz="-1.0110967691948E-05"
+        iyy="4.7114130208734E-05"
+        iyz="1.57819345358343E-06"
+        izz="2.75146241774454E-05" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link5.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="1 1 1 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint5"
+    type="continuous">
+    <origin
+      xyz="0 -0.05 0.057"
+      rpy="1.5707963267949 -1.5707963267949 0" />
+    <parent
+      link="link4" />
+    <child
+      link="link5" />
+    <axis
+      xyz="0 0 1" />
+  </joint>
+  <link
+    name="link6">
+    <inertial>
+      <origin
+        xyz="-0.01280000 -0.00290000 0.01380000"
+        rpy="0 0 0" />
+      <mass
+        value="0.15840000" />
+      <inertia
+        ixx="5.60747479780825E-05"
+        ixy="6.98233047458033E-10"
+        ixz="7.94356970417842E-05"
+        iyy="0.000291953536956813"
+        iyz="-6.41783166725802E-10"
+        izz="0.000272403929015864" />
+    </inertial>
+    <visual>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link6.STL" />
+      </geometry>
+      <material
+        name="">
+        <color
+          rgba="0.792156862745098 0.819607843137255 0.933333333333333 1" />
+      </material>
+    </visual>
+    <collision>
+      <origin
+        xyz="0 0 0"
+        rpy="0 0 0" />
+      <geometry>
+        <mesh
+          filename="../custom_controller_2_meshes/link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <joint
+    name="joint6"
+    type="continuous">
+    <origin
+      xyz="0.0189 0 -0.05"
+      rpy="-1.5707963267949 0 -1.5707963267949" />
+    <parent
+      link="link5" />
+    <child
+      link="link6" />
+    <axis
+      xyz="0 0 -1" />
+  </joint>
+</robot>

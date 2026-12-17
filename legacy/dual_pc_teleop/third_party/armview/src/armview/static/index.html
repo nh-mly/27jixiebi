@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>RM27 · 真机姿态镜像</title>
+    <script type="module" crossorigin src="./assets/index-BwdLI4_n.js"></script>
+    <link rel="stylesheet" crossorigin href="./assets/index-BylCVH7s.css">
+  </head>
+  <body>
+    <header>
+      <h1>RM27 · 真机姿态镜像</h1>
+      <div id="status">
+        <span>数据源 <b id="source">—</b></span>
+        <span>帧率 <b id="fps">—</b></span>
+        <span>帧数 <b id="frames">0</b></span>
+      </div>
+    </header>
+
+    <main>
+      <div id="view"><div id="hint">左键旋转 · 右键平移 · 滚轮缩放</div></div>
+      <aside>
+        <section>
+          <h2>关节角</h2>
+          <table>
+            <tbody id="joints"></tbody>
+          </table>
+        </section>
+        <section>
+          <h2>力矩</h2>
+          <table>
+            <tbody id="torques"></tbody>
+          </table>
+        </section>
+        <section id="gripSection">
+          <h2>夹爪</h2>
+          <div class="btns">
+            <button id="btnOpen" type="button">打开</button>
+            <button id="btnClose" type="button">关闭</button>
+          </div>
+          <div id="gripState">—</div>
+        </section>
+        <section>
+          <h2>状态</h2>
+          <table>
+            <tbody>
+              <tr><td class="muted">连接</td><td id="sPort">—</td></tr>
+              <tr><td class="muted">仿真帧率</td><td id="sRate">—</td></tr>
+              <tr><td class="muted">模型</td><td id="sModel">—</td></tr>
+              <tr><td class="muted">关节顺序</td><td>J1 → J6</td></tr>
+            </tbody>
+          </table>
+        </section>
+      </aside>
+    </main>
+
+  </body>
+</html>

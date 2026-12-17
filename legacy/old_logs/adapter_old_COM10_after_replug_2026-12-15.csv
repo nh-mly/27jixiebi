@@ -1,0 +1,1 @@
+time_s,joint,model,can_id,feedback_id,scale_source,pos_rad,vel_rad_s,tor_nm,t_mos_c,t_rotor_c,status,fault,age_s,valid

@@ -1,0 +1,122 @@
+{
+  "adapter_serial": "F118BAA4E36C94DF899942B192919A9C",
+  "transport": "dm-device",
+  "channel": 0,
+  "records": [
+    {
+      "command_id": 1,
+      "feedback_id": 17,
+      "registers": {
+        "ESC_ID": 1,
+        "MST_ID": 17,
+        "CTRL_MODE": 1,
+        "can_br": 4,
+        "PMAX": 12.5,
+        "VMAX": 5.0,
+        "TMAX": 10.0
+      },
+      "updates": 18,
+      "angle_rad": -0.19779491424560547,
+      "angle_deg": -11.332813795425237,
+      "status": 0,
+      "fault": 0,
+      "feedback_age_s": 0.0015894
+    },
+    {
+      "command_id": 2,
+      "feedback_id": 18,
+      "registers": {
+        "ESC_ID": 2,
+        "MST_ID": 18,
+        "CTRL_MODE": 1,
+        "can_br": 4,
+        "PMAX": 12.5,
+        "VMAX": 5.0,
+        "TMAX": 10.0
+      },
+      "updates": 18,
+      "angle_rad": 0.3805217742919922,
+      "angle_deg": 21.802291679760863,
+      "status": 0,
+      "fault": 0,
+      "feedback_age_s": 0.0016031
+    },
+    {
+      "command_id": 3,
+      "feedback_id": 19,
+      "registers": {
+        "ESC_ID": 3,
+        "MST_ID": 19,
+        "CTRL_MODE": 1,
+        "can_br": 4,
+        "PMAX": 12.5,
+        "VMAX": 30.0,
+        "TMAX": 10.0
+      },
+      "updates": 18,
+      "angle_rad": 0.16536998748779297,
+      "angle_deg": 9.475002341181769,
+      "status": 0,
+      "fault": 0,
+      "feedback_age_s": 0.0016092
+    },
+    {
+      "command_id": 4,
+      "feedback_id": 20,
+      "registers": {
+        "ESC_ID": 4,
+        "MST_ID": 20,
+        "CTRL_MODE": 1,
+        "can_br": 4,
+        "PMAX": 12.5,
+        "VMAX": 5.0,
+        "TMAX": 10.0
+      },
+      "updates": 18,
+      "angle_rad": -0.01544952392578125,
+      "angle_deg": -0.8851925164336525,
+      "status": 0,
+      "fault": 0,
+      "feedback_age_s": 0.0016137
+    },
+    {
+      "command_id": 5,
+      "feedback_id": 21,
+      "registers": {
+        "ESC_ID": 5,
+        "MST_ID": 21,
+        "CTRL_MODE": 1,
+        "can_br": 4,
+        "PMAX": 12.5,
+        "VMAX": 5.0,
+        "TMAX": 10.0
+      },
+      "updates": 18,
+      "angle_rad": 0.01392364501953125,
+      "angle_deg": 0.7977660950574893,
+      "status": 0,
+      "fault": 0,
+      "feedback_age_s": 0.0016176
+    },
+    {
+      "command_id": 6,
+      "feedback_id": 22,
+      "registers": {
+        "ESC_ID": 6,
+        "MST_ID": 22,
+        "CTRL_MODE": 1,
+        "can_br": 4,
+        "PMAX": 12.5,
+        "VMAX": 30.0,
+        "TMAX": 10.0
+      },
+      "updates": 18,
+      "angle_rad": -2.0685510635375977,
+      "angle_deg": -118.51924564800214,
+      "status": 0,
+      "fault": 0,
+      "feedback_age_s": 0.0016217
+    }
+  ],
+  "note": "Physical joint assignment and motor models unconfirmed. Position uses actual PMAX. Only register and state reads."
+}

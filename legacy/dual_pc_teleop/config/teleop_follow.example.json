@@ -1,0 +1,10 @@
+{
+  "J4": {
+    "min_rad": null,
+    "max_rad": null,
+    "target_speed_rad_s": 0.15,
+    "target_accel_rad_s2": 0.4,
+    "actual_speed_rad_s": 0.5,
+    "start_error_rad": 0.1
+  }
+}

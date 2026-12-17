@@ -1,0 +1,69 @@
+{
+  "schema_version": 1,
+  "description": "Per-joint gravity, damping and velocity-following friction assist; restart after edits. Friction defaults OFF. No position hold.",
+  "units": {
+    "gravity_gain": "dimensionless; effective gain = --scale * gravity_gain",
+    "torque_limit_nm": "N.m; total gravity+damping+friction output cap, with MIT quantization reserve",
+    "damping_kd": "N.m per rad/s; software damping in raw motor velocity coordinates",
+    "torque_direction": "+1 keeps the calibration-derived gravity torque direction; -1 reverses gravity torque only",
+    "friction_coulomb_nm": "N.m; velocity-following Coulomb assist, 0 disables",
+    "friction_viscous": "N.m per rad/s; assist proportional to speed above deadband, 0 disables",
+    "friction_deadband_rad_s": "rad/s; zero friction assist at/below this speed, full Coulomb assist at twice this speed"
+  },
+  "joints": {
+    "j0": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 0.2,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.0,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05
+    },
+    "j1": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 12.0,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.0,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05
+    },
+    "j2": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 4.0,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.0,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05
+    },
+    "j3": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 1.2,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.6,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05
+    },
+    "j4": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 1.0,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.6,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05
+    },
+    "j5": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 0.02,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.0,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05
+    }
+  }
+}

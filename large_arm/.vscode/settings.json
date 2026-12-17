@@ -1,0 +1,5 @@
+{
+  "emberprobe.armToolchainPath": "D:/gw/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin",
+  "emberprobe.gdbPath": "D:/gw/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin/arm-none-eabi-gdb.exe",
+  "emberprobe.objdumpPath": "D:/gw/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin/arm-none-eabi-objdump.exe"
+}

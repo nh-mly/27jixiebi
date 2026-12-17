@@ -1,0 +1,16 @@
+# 输出角 = sign * 模型角 + zero（rad），joint1 到 joint6 对应 J0 到 J5。实机跟随前需核对方向和偏移。
+sign:
+  joint1: -1.0
+  joint2: -1.0
+  joint3: -1.0
+  joint4: -1.0
+  joint5: -1.0
+  joint6: -1.0
+
+zero:
+  joint1: 0.0
+  joint2: 0.0
+  joint3: 0.0
+  joint4: 0.0
+  joint5: 0.0
+  joint6: 0.0

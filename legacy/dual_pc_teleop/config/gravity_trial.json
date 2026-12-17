@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "purpose": "Conservative commissioning caps; not measured hardware safety ratings",
+  "max_speed_rad_s": 3,
+  "brake_abort_speed_rad_s": 5.0,
+  "brake_timeout_s": 1.0,
+  "brake_stop_speed_rad_s": 0.50,
+  "brake_settle_s": 0.1,
+  "max_temperature_c": 60.0,
+  "max_loop_gap_s": 0.12,
+  "note": "Uses provisional zero/position signs. Torque direction is a virtual-work candidate, not physically verified. No persistent motor parameter writes."
+}

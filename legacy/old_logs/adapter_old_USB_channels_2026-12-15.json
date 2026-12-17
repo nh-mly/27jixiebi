@@ -1,0 +1,29 @@
+{
+  "results": [
+    {
+      "channel": 0,
+      "baud_read": true,
+      "baud": {
+        "can_baudrate": 1000000,
+        "canfd_baudrate": 5000000,
+        "can_sp": 0.75,
+        "canfd_sp": 0.75
+      },
+      "enabled": true,
+      "rx": 0
+    },
+    {
+      "channel": 1,
+      "baud_read": false,
+      "baud": {
+        "can_baudrate": 0,
+        "canfd_baudrate": 0,
+        "can_sp": 0.0,
+        "canfd_sp": 0.0
+      },
+      "enabled": false,
+      "rx": 0
+    }
+  ],
+  "events": []
+}

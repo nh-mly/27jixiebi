@@ -1,0 +1,37 @@
+# 主从关节映射：sim_q = sign * raw_q + zero（单位 rad）
+#
+# raw_q = 小臂（主手）的模型角，来自固件 GravityComp_EncoderToModelQ()
+# sim_q = arm_v7（从手）在 MuJoCo 里的关节角
+#
+# 默认值取自 rm27-arm-mirror 的实测标定（config/joints.yaml）：
+#   * 六轴整体反向：sign 全 -1
+#   * 零位偏置全 0
+# ★ 该标定的 J2/J3 零位尚未用参考姿态最终确认（那边记为"待校准"），
+#   现场若发现肘部姿态对不上，用下面的单点法重标。
+#
+# 单点法（只求 zero）：
+#   1. 把小臂摆到一个可重复的姿态
+#   2. 跑 python3 can/viewer.py --all --query   看控制台打印的 raw / sim
+#   3. zero = 期望角 - sign * raw
+#
+# 两点法（sign 和 zero 一起求，两姿态间距 > 45°）：
+#   sign = (q2 - q1) / (raw2 - raw1)
+#   zero = q1 - sign * raw1
+#
+# 不做截断：超出从手行程也照原样显示。
+
+sign:
+  joint1: -1.0
+  joint2: -1.0
+  joint3: -1.0
+  joint4: -1.0
+  joint5: -1.0
+  joint6: -1.0
+
+zero:
+  joint1: 0.0
+  joint2: 0.0
+  joint3: 0.0
+  joint4: 0.0
+  joint5: 0.0
+  joint6: 0.0

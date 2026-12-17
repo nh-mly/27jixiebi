@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "robot": "Custom controller 2",
+  "source": "arm-2.0/pc-sim/config/joint_map.json",
+  "source_calibrated_utc": "2026-12-02T13:40:00Z",
+  "zero_pose": "vertical column",
+  "hardware_verified": false,
+  "angle_unit": "rad",
+  "joint_order": ["J0", "J1", "J2", "J3", "J4", "J5"],
+  "model_joint_order": ["joint1", "joint2", "joint3", "joint4", "joint5", "joint6"],
+  "position_sign": [1, 1, 1, 1, 1, 1],
+  "encoder_zero_rad": [0, 0, 0, 0, 0, 0],
+  "angle_scale": [1, 1, 1, 1, 1, 1],
+  "joints": [
+    {"joint": "J0", "model": "4310", "can_id": "0x01", "feedback_id": "0x51", "urdf_joint": "joint1", "encoder_zero_rad": 0, "position_sign": 1},
+    {"joint": "J1", "model": "4340", "can_id": "0x02", "feedback_id": "0x52", "urdf_joint": "joint2", "encoder_zero_rad": 0, "position_sign": 1},
+    {"joint": "J2", "model": "4310", "can_id": "0x03", "feedback_id": "0x53", "urdf_joint": "joint3", "encoder_zero_rad": 0, "position_sign": 1},
+    {"joint": "J3", "model": "4310", "can_id": "0x04", "feedback_id": "0x54", "urdf_joint": "joint4", "encoder_zero_rad": 0, "position_sign": 1},
+    {"joint": "J4", "model": "3507", "can_id": "0x05", "feedback_id": "0x55", "urdf_joint": "joint5", "encoder_zero_rad": 0, "position_sign": 1},
+    {"joint": "J5", "model": "3507", "can_id": "0x06", "feedback_id": "0x56", "urdf_joint": "joint6", "encoder_zero_rad": 0, "position_sign": 1}
+  ]
+}

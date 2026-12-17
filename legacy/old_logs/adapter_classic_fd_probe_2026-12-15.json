@@ -1,0 +1,68 @@
+{
+  "results": [
+    {
+      "adapter_fd_mode": false,
+      "can_bitrate": 1000000,
+      "query_frame_format": "classic CAN",
+      "counts": {
+        "tx": 12,
+        "error": 2
+      },
+      "samples": [
+        {
+          "kind": "tx",
+          "header": "ff 07 00 00 00 00 00 00 00 00 00 00 00 82 00 00",
+          "data": "00 00 cc 00 00 00 00 00"
+        },
+        {
+          "kind": "tx",
+          "header": "ff 07 00 00 00 00 00 00 00 00 00 00 00 82 00 00",
+          "data": "01 00 cc 00 00 00 00 00"
+        },
+        {
+          "kind": "error",
+          "header": "ff ff ff 01 00 00 00 00 00 00 00 00 00 80 ff 00",
+          "data": "0e 10 00 00 00 00 80 00"
+        },
+        {
+          "kind": "error",
+          "header": "ff ff ff 01 00 00 00 00 00 00 00 00 00 80 ff 00",
+          "data": "0e 10 00 00 00 00 80 00"
+        }
+      ]
+    },
+    {
+      "adapter_fd_mode": true,
+      "can_bitrate": 1000000,
+      "query_frame_format": "classic CAN",
+      "counts": {
+        "tx": 12,
+        "error": 2
+      },
+      "samples": [
+        {
+          "kind": "tx",
+          "header": "ff 07 00 00 00 00 00 00 00 00 00 00 00 82 00 00",
+          "data": "00 00 cc 00 00 00 00 00"
+        },
+        {
+          "kind": "tx",
+          "header": "ff 07 00 00 00 00 00 00 00 00 00 00 00 82 00 00",
+          "data": "01 00 cc 00 00 00 00 00"
+        },
+        {
+          "kind": "error",
+          "header": "ff ff ff 01 00 00 00 00 00 00 00 00 00 80 ff 00",
+          "data": "0e 10 00 00 00 00 80 00"
+        },
+        {
+          "kind": "error",
+          "header": "ff ff ff 01 00 00 00 00 00 00 00 00 00 80 ff 00",
+          "data": "0e 10 00 00 00 00 80 00"
+        }
+      ]
+    }
+  ],
+  "restored_original_runtime": true,
+  "note": "Adapter runtime mode comparison; only motor state queries; no motor writes."
+}
