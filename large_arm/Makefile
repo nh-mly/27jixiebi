@@ -118,6 +118,7 @@ modules/protocol/daplink/arm_link.c \
 modules/protocol/daplink/arm_telemetry.c \
 modules/protocol/daplink/uart7_cmd_rx.c \
 application/manipulator/manipulator.c \
+application/manipulator/gripper_control.c \
 modules/referee/crc_ref.c \
 modules/daemon/daemon.c \
 application/robot.c \

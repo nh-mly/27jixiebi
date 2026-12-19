@@ -27,6 +27,7 @@ MAGIC_BUTTON = 0xA5
 MAX_SMALL_AGE = 0.20
 MAX_BIG_AGE = 0.50
 SAFE_WINDOW_RAD = 0.20
+FOLLOW_WINDOW_RAD = 0.40  # Current firmware window; start-error check stays unchanged.
 
 
 def parse_joints(text):
@@ -135,7 +136,7 @@ def main(argv=None):
     if args.send:
         print(f"SEND mode: joints={joints} mask=0x{mask:02X} "
               f"max_start_error={args.max_start_error:g}rad relative={int(args.relative)} "
-              "（big arm 固件仍限制在初始位置 ±0.20 rad）", flush=True)
+              "（big arm 固件仍限制在初始位置 ±0.40 rad）", flush=True)
     else:
         print(f"PREVIEW mode: 只读，不发送任何 0x0302；显示 joints={joints} relative={int(args.relative)}", flush=True)
 
@@ -246,8 +247,8 @@ def main(argv=None):
                     tgt = mapped[joint]
                     act = big_actual[joint]
                     flag = ""
-                    if abs(tgt - big_initial[joint]) > SAFE_WINDOW_RAD:
-                        flag = " [超出±0.20窗口,固件将截断]"
+                    if abs(tgt - big_initial[joint]) > FOLLOW_WINDOW_RAD:
+                        flag = " [超出±0.40窗口,固件将截断]"
                         if joint not in warning_axes:
                             warning_axes.add(joint)
                     parts.append(f"CAN{joint}/J{joint + 1} 小臂={small[joint]:+.4f} 目标={tgt:+.4f} "

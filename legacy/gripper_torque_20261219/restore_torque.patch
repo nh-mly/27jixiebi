@@ -1,0 +1,664 @@
+--- a/large_arm/application/manipulator/gripper_control.c
++++ b/large_arm/application/manipulator/gripper_control.c
+@@ -1,18 +1,10 @@
+ #include "gripper_control.h"
+ #include "manipulator_config.h"
+-#include <math.h>
+-
+-static float bounded(float position)
+-{
+-    return fminf(MANIP_GRIPPER_MAX_RAD, fmaxf(MANIP_GRIPPER_MIN_RAD, position));
+-}
+ 
+ void GripperControl_Stop(GripperControl_t *control)
+ {
+-    control->action = GRIPPER_HOLD;
++    control->action = GRIPPER_ZERO;
+     control->active = 0U;
+-    control->ready = 0U;
+-    control->capture_hold = 1U;
+ }
+ 
+ uint8_t GripperControl_Accept(GripperControl_t *control, const uint8_t buttons[6], uint32_t now_ms)
+@@ -22,67 +14,30 @@
+         (buttons[MANIP_U7_MASK_BUTTON_INDEX] & ~MANIP_U7_ALLOWED_AXIS_MASK) != 0U)
+         return 0U;
+ 
+-    const uint8_t requested = buttons[MANIP_U7_GRIPPER_ACTION_INDEX];
+-    const uint8_t action = (requested <= GRIPPER_RELEASE) ? requested : GRIPPER_HOLD;
+-    if (action == GRIPPER_HOLD && (control->active == 0U || control->action != GRIPPER_HOLD))
+-        control->capture_hold = 1U;
+     control->uart7_owned = 1U;
+     control->last_rx_ms = now_ms;
+-    control->action = action;
++    const uint8_t action = buttons[MANIP_U7_GRIPPER_ACTION_INDEX];
++    control->action = (action <= GRIPPER_CLOSE) ? action : GRIPPER_ZERO;
+     control->active = 1U;
+     return 1U;
+ }
+ 
+ void GripperControl_Output(GripperControl_t *control, uint32_t now_ms, uint8_t healthy,
+-                           float actual_rad, float dt, float *position, float *kp, float *kd)
++                           float *torque, float *kd)
+ {
+-    *position = *kp = *kd = 0.0f;
+-    if (healthy == 0U || !isfinite(actual_rad) || !isfinite(dt) || dt <= 0.0f)
++    *torque = 0.0f;
++    *kd = 0.0f;
++    if (healthy == 0U || control->active == 0U ||
++        (uint32_t)(now_ms - control->last_rx_ms) > MANIP_CMD_TIMEOUT_MS)
+     {
+         GripperControl_Stop(control);
+         return;
+     }
+-    /* Capture actual pose at startup, without homing to either endpoint. */
+-    if (control->ready == 0U)
+-    {
+-        control->reference_rad = actual_rad;
+-        control->target_rad = bounded(actual_rad);
+-        control->ready = 1U;
+-    }
+-    if (control->active != 0U &&
+-        (uint32_t)(now_ms - control->last_rx_ms) > MANIP_CMD_TIMEOUT_MS)
+-    {
+-        /* A deliberate release stays released after the final packet expires. */
+-        if (control->action != GRIPPER_RELEASE)
+-        {
+-            control->action = GRIPPER_HOLD;
+-            control->capture_hold = 1U;
+-        }
+-        control->active = 0U;
+-    }
+-    if (control->action == GRIPPER_RELEASE)
+-    {
+-        control->ready = 0U;
+-        return;
+-    }
+     if (control->action == GRIPPER_OPEN)
+-        control->target_rad = bounded(MANIP_GRIPPER_OPEN_RAD);
++        *torque = MANIP_GRIPPER_OPEN_SIGN * MANIP_GRIPPER_OPEN_TORQUE;
+     else if (control->action == GRIPPER_CLOSE)
+-        control->target_rad = bounded(MANIP_GRIPPER_CLOSE_RAD);
+-    else if (control->capture_hold != 0U)
+-    {
+-        control->target_rad = bounded(actual_rad);
+-        control->reference_rad = actual_rad;
+-        control->capture_hold = 0U;
+-    }
+-
+-    const float error = control->target_rad - control->reference_rad;
+-    const float step = MANIP_GRIPPER_SPEED_RAD_S * dt;
+-    if (fabsf(error) <= step)
+-        control->reference_rad = control->target_rad;
++        *torque = -MANIP_GRIPPER_OPEN_SIGN * MANIP_GRIPPER_CLOSE_TORQUE;
+     else
+-        control->reference_rad += (error > 0.0f) ? step : -step;
+-    *position = control->reference_rad;
+-    *kp = MANIP_GRIPPER_KP;
++        return; /* Space requests Kp=Kd=tau=0, not a damped hold. */
+     *kd = MANIP_GRIPPER_KD;
+ }
+--- a/large_arm/application/manipulator/gripper_control.h
++++ b/large_arm/application/manipulator/gripper_control.h
+@@ -3,25 +3,21 @@
+ 
+ #include <stdint.h>
+ 
+-enum { GRIPPER_HOLD = 0U, GRIPPER_OPEN = 1U, GRIPPER_CLOSE = 2U, GRIPPER_RELEASE = 3U };
++enum { GRIPPER_ZERO = 0U, GRIPPER_OPEN = 1U, GRIPPER_CLOSE = 2U };
+ 
+ typedef struct
+ {
+     uint8_t uart7_owned; /* Once UART7 takes control, never fall back to old USART1 buttons. */
+     uint8_t action;
+     uint8_t active;
+-    uint8_t ready;
+-    uint8_t capture_hold;
+     uint32_t last_rx_ms;
+-    float reference_rad;
+-    float target_rad;
+ } GripperControl_t;
+ 
+ void GripperControl_Stop(GripperControl_t *control);
+ /* Caller supplies a CRC-checked 0x0302 button array. Returns 0 for legacy/unmarked frames. */
+ uint8_t GripperControl_Accept(GripperControl_t *control, const uint8_t buttons[6], uint32_t now_ms);
+-/* Native MIT position loop. Space/timeout captures feedback once; faults release. */
++/* Timeout uses the existing manipulator timeout; faults cancel the stored action. */
+ void GripperControl_Output(GripperControl_t *control, uint32_t now_ms, uint8_t healthy,
+-                           float actual_rad, float dt, float *position, float *kp, float *kd);
++                           float *torque, float *kd);
+ 
+ #endif
+--- a/large_arm/application/manipulator/manipulator.c
++++ b/large_arm/application/manipulator/manipulator.c
+@@ -21,6 +21,8 @@
+ static DMMotorInstance *s_motors[MANIP_MOTOR_NUM];
+ static JointFilter_t s_filters[MANIP_ARM_JOINT_NUM];
+ static float s_target[MANIP_ARM_JOINT_NUM];
++static uint8_t s_buttons[CC_BUTTON_NUM];
++static uint8_t s_has_command;
+ static GripperControl_t s_gripper;
+ static uint8_t s_filters_ready;
+ static uint8_t s_command_active;
+@@ -235,6 +237,10 @@
+     if (!CC_GetLatest(&cmd))
+         return 0U;
+ 
++    for (uint8_t i = 0U; i < CC_BUTTON_NUM; i++)
++        s_buttons[i] = cmd.button[i];
++    s_has_command = 1U;
++
+     return convert_command(&cmd, out);
+ }
+ 
+@@ -513,17 +519,23 @@
+         }
+     }
+ 
+-    /* CAN6 使用 MIT 位置环；原 USART1 力矩回退已归档。 */
++    /* UART7 三状态夹爪；尚未接管时保留原 USART1 按键兼容。 */
+     if (s_motors[MANIP_GRIPPER_INDEX] != NULL)
+     {
+         DMMotorInstance *gripper = s_motors[MANIP_GRIPPER_INDEX];
+         const uint8_t healthy = (s_filters_ready != 0U && g_safety_latched == 0U &&
+             s_safety_grace == 0U && g_gravity_abort == 0U &&
+             DMMotorIsOnline(gripper) && DMMotorIsEnabled(gripper));
+-        float position = 0.0f, kp = 0.0f, kd = 0.0f;
+-        GripperControl_Output(&s_gripper, HAL_GetTick(), healthy, gripper->measure.position,
+-                              MANIP_FILTER_DT_S, &position, &kp, &kd);
+-        DMMotorSetMIT(gripper, position, 0.0f, kp, kd, 0.0f);
++        float torque = 0.0f, kd = 0.0f;
++        GripperControl_Output(&s_gripper, HAL_GetTick(), healthy, &torque, &kd);
++        if (s_gripper.uart7_owned == 0U && s_has_command != 0U && healthy != 0U &&
++            s_command_active != 0U)
++        {
++            torque = (s_buttons[0] == 0xFFU) ? MANIP_GRIPPER_TORQUE : -MANIP_GRIPPER_TORQUE;
++            kd = MANIP_GRIPPER_KD;
++        }
++
++        DMMotorSetMIT(gripper, 0.0f, 0.0f, 0.0f, kd, torque);
+     }
+ }
+ 
+@@ -554,6 +566,7 @@
+     ArmTelemetryInit();
+     arm_tool_init();
+ 
++    memset(s_buttons, 0, sizeof(s_buttons));
+     LOGINFO("[manip] init done");
+ }
+ 
+--- a/large_arm/application/manipulator/manipulator_config.h
++++ b/large_arm/application/manipulator/manipulator_config.h
+@@ -24,20 +24,18 @@
+ /* 跟随误差保护：参考位置与反馈位置差超限时停止追新目标 */
+ #define MANIP_TRACKING_PROT        1
+ 
+-/* 夹爪 MIT 位置环；按实机负方向打开，O=0rad，C=2rad。 */
+-#define MANIP_GRIPPER_MIN_RAD      0.0f
+-#define MANIP_GRIPPER_MAX_RAD      2.0f
+-#define MANIP_GRIPPER_OPEN_RAD     MANIP_GRIPPER_MIN_RAD
+-#define MANIP_GRIPPER_CLOSE_RAD    MANIP_GRIPPER_MAX_RAD
+-#define MANIP_GRIPPER_KP           5.0f
+-#define MANIP_GRIPPER_KD           0.2f
+-#define MANIP_GRIPPER_SPEED_RAD_S  0.3f
++/* 夹爪：纯力矩开合 */
++#define MANIP_GRIPPER_TORQUE       3.0f
++#define MANIP_GRIPPER_KD           0.05f
++#define MANIP_GRIPPER_OPEN_TORQUE  MANIP_GRIPPER_TORQUE
++#define MANIP_GRIPPER_CLOSE_TORQUE MANIP_GRIPPER_TORQUE
++#define MANIP_GRIPPER_OPEN_SIGN    -1.0f /* 按实机反馈修正：O 负力矩打开，C 正力矩闭合 */
+ 
+-/* UART7 位置夹爪：沿用 0x0302，button[1]=0xA7，button[0]=0保持/1开/2合/3释放。
++/* UART7 夹爪：沿用 0x0302，button[1]=0xA6，button[0]=0/1/2。
+  * 六轴 mask 可以为 0（仅夹爪）；超时沿用 MANIP_CMD_TIMEOUT_MS。 */
+ #define MANIP_U7_GRIPPER_ACTION_INDEX 0U
+ #define MANIP_U7_GRIPPER_MAGIC_INDEX  1U
+-#define MANIP_U7_GRIPPER_MAGIC_VALUE  0xA7U
++#define MANIP_U7_GRIPPER_MAGIC_VALUE  0xA6U
+ 
+ /* 路线B：UART7 0x0302 遥操作测试（纯位置，按掩码选轴跟随）。
+  * 仅当 0x0302 的 button[5] == 0xA5 时应用；button[4] 为本次允许跟随的 CAN 轴掩码
+--- a/large_arm/tests/check.ps1
++++ b/large_arm/tests/check.ps1
+@@ -12,7 +12,7 @@
+     $expect = @("1",$frames[0],"OK",$frames[2],"0 0 0 0","0 0 0 0")
+     if ($LASTEXITCODE -or ($actual -join "|") -cne ($expect -join "|")) {throw "Protocol mismatch"}
+     Write-Output "PASS UART8 protocol vectors"
+-    & $Compiler "-std=c11" "-Wall" "-Wextra" "-Werror" "-Iapplication/manipulator" tests/gripper_host.c application/manipulator/gripper_control.c -o build/gripper_host.exe -lm
++    & $Compiler "-std=c11" "-Wall" "-Wextra" "-Werror" "-Iapplication/manipulator" tests/gripper_host.c application/manipulator/gripper_control.c -o build/gripper_host.exe
+     if ($LASTEXITCODE) { throw "Gripper host build failed" }
+     & .\build\gripper_host.exe
+     if ($LASTEXITCODE) { throw "Gripper state check failed" }
+--- a/large_arm/tests/gripper_host.c
++++ b/large_arm/tests/gripper_host.c
+@@ -1,88 +1,55 @@
+ #include "gripper_control.h"
+ #include "manipulator_config.h"
+ #include <assert.h>
+-#include <math.h>
+ #include <stdio.h>
+ 
+-static uint32_t now_ms;
+-static float position, kp, kd;
+-static void tick(GripperControl_t *control, float actual, uint8_t healthy)
++static void expect(GripperControl_t *control, uint32_t time_ms, uint8_t healthy,
++                   float expected_torque, float expected_kd)
+ {
+-    GripperControl_Output(control, now_ms, healthy, actual, .01f, &position, &kp, &kd);
++    float torque = 999.0f, kd = 999.0f;
++    GripperControl_Output(control, time_ms, healthy, &torque, &kd);
++    assert(torque == expected_torque && kd == expected_kd);
+ }
+-static void send(GripperControl_t *control, uint8_t action)
+-{
+-    uint8_t buttons[6] = {action, 0xA7U, 0, 0, 0, 0xA5U};
+-    assert(GripperControl_Accept(control, buttons, now_ms) == 1);
+-}
+-static void near(float value, float expected)
+-{
+-    assert(fabsf(value - expected) < .00001f);
+-}
+-static void move_to(GripperControl_t *control, uint8_t action, float goal, float actual)
+-{
+-    for (unsigned i = 0; i < 1000; ++i)
+-    {
+-        now_ms += 10;
+-        if (i % 4 == 0) send(control, action);
+-        tick(control, actual, 1);
+-        assert(fabsf(position - actual) <= MANIP_GRIPPER_SPEED_RAD_S * .01f + .000001f);
+-        assert(position >= 0 && position <= 2);
+-        near(kp, MANIP_GRIPPER_KP);
+-        actual = position;
+-        if (position == goal) return;
+-    }
+-    assert(!"position endpoint not reached");
+-}
++
+ int main(void)
+ {
+     GripperControl_t control = {0};
+-    uint8_t old_torque[6] = {1, 0xA6U, 0, 0, 0, 0xA5U};
+-    uint8_t old_follow[6] = {0, 0, 0, 0, 0x3FU, 0xA5U};
+-    assert(!GripperControl_Accept(&control, old_torque, 0));
+-    assert(!GripperControl_Accept(&control, old_follow, 0));
+-    tick(&control, .8f, 1);
+-    near(position, .8f); /* no startup move to either endpoint */
+-    near(kp, MANIP_GRIPPER_KP);
+-    move_to(&control, GRIPPER_OPEN, 0, .8f);
+-    move_to(&control, GRIPPER_CLOSE, 2, 0);
+-
+-    now_ms += 10; send(&control, GRIPPER_HOLD);
+-    tick(&control, 1.2f, 1);
+-    near(position, 1.2f);
+-    for (unsigned i=0; i<10; ++i)
+-    {
+-        now_ms += 40; send(&control, GRIPPER_HOLD);
+-        tick(&control, 1.0f, 1);
+-        near(position, 1.2f); /* repeated HOLD must not chase disturbed feedback */
+-    }
+-    send(&control, GRIPPER_CLOSE);
+-    tick(&control, 1.2f, 1);
+-    now_ms += 151;
+-    tick(&control, 1.15f, 1);
+-    near(position, 1.15f); /* timeout cancels old closing target */
+-    assert(control.action == GRIPPER_HOLD && !control.active);
+-    now_ms += 10; tick(&control, 1.0f, 1);
+-    near(position, 1.15f);
+-
+-    send(&control, GRIPPER_RELEASE); tick(&control, 1.0f, 1);
+-    near(kp, 0); near(kd, 0);
+-    now_ms += 200; tick(&control, 1.0f, 1);
+-    near(kp, 0); /* expired release does not re-enable the position loop */
+-    send(&control, GRIPPER_HOLD); tick(&control, .9f, 1);
+-    near(position, .9f); near(kp, MANIP_GRIPPER_KP);
+-    tick(&control, .9f, 0); near(kp, 0); near(kd, 0);
+-    now_ms += 10; tick(&control, .7f, 1);
+-    near(position, .7f); /* recover from current position, not an old endpoint */
+-
+-    now_ms = UINT32_MAX - 50U;
+-    send(&control, GRIPPER_OPEN); tick(&control, .7f, 1);
+-    now_ms = 30; tick(&control, .69f, 1);
+-    assert(control.active); /* unsigned timer wrap remains valid */
+-    now_ms = 100; tick(&control, .68f, 1);
+-    assert(!control.active); near(position, .68f);
+-    tick(&control, NAN, 1); near(kp, 0); near(kd, 0);
+-
+-    puts("PASS position gripper: 0/2 endpoints, rate, startup, hold capture, timeout, release and faults");
++    uint8_t buttons[6] = {GRIPPER_OPEN, 0xA6U, 0, 0, 0, 0xA5U};
++    uint8_t legacy[6] = {0, 0, 0, 0, 0x3FU, 0xA5U};
++    uint8_t cmdtest[6] = {0};
++    expect(&control, 0, 1, 0, 0);
++    assert(GripperControl_Accept(&control, legacy, 0) == 0);
++    assert(GripperControl_Accept(&control, cmdtest, 0) == 0);
++    assert(control.uart7_owned == 0);
++    /* mask=0 is accepted for gripper-only operation. */
++    assert(GripperControl_Accept(&control, buttons, 100) == 1);
++    expect(&control, 100, 1, MANIP_GRIPPER_OPEN_SIGN * MANIP_GRIPPER_OPEN_TORQUE, MANIP_GRIPPER_KD);
++    expect(&control, 250, 1, MANIP_GRIPPER_OPEN_SIGN * MANIP_GRIPPER_OPEN_TORQUE, MANIP_GRIPPER_KD);
++    assert(GripperControl_Accept(&control, legacy, 250) == 0);
++    expect(&control, 251, 1, 0, 0); /* unmarked frames cannot keep the torque alive */
++    assert(control.action == GRIPPER_ZERO && control.uart7_owned == 1);
++    buttons[0] = GRIPPER_CLOSE;
++    buttons[4] = 0x3FU;
++    assert(GripperControl_Accept(&control, buttons, 300) == 1);
++    expect(&control, 301, 1, -MANIP_GRIPPER_OPEN_SIGN * MANIP_GRIPPER_CLOSE_TORQUE, MANIP_GRIPPER_KD);
++    buttons[0] = GRIPPER_ZERO;
++    assert(GripperControl_Accept(&control, buttons, 302) == 1);
++    expect(&control, 302, 1, 0, 0); /* Space clears damping as well */
++    buttons[0] = GRIPPER_OPEN;
++    assert(GripperControl_Accept(&control, buttons, 400) == 1);
++    expect(&control, 400, 0, 0, 0);
++    expect(&control, 401, 1, 0, 0); /* recovered feedback does not revive the stored action */
++    buttons[0] = 0xFFU;
++    assert(GripperControl_Accept(&control, buttons, 500) == 1);
++    expect(&control, 500, 1, 0, 0);
++    buttons[0] = GRIPPER_OPEN;
++    buttons[4] = 0x40U;
++    assert(GripperControl_Accept(&control, buttons, 600) == 0);
++    buttons[4] = 0;
++    assert(GripperControl_Accept(&control, buttons, UINT32_MAX - 50U) == 1);
++    expect(&control, 30, 1, MANIP_GRIPPER_OPEN_SIGN * MANIP_GRIPPER_OPEN_TORQUE, MANIP_GRIPPER_KD);
++    expect(&control, 100, 1, 0, 0); /* uint32 timer wrap */
++    assert(control.uart7_owned == 1);
++    puts("PASS gripper open/close/zero, frame compatibility, timeout, faults and timer wrap");
+     return 0;
+ }
+--- a/small_arm/communication/gravity_teleop.py
++++ b/small_arm/communication/gravity_teleop.py
+@@ -10,7 +10,7 @@
+ 
+ from communication.daplink_serial import HorcoStream, frame_0302, select_port
+ from communication.protocol import FeedbackDecoder
+-from communication.gripper import GripperKeyboard, RELEASE, buttons as gripper_buttons
++from communication.gripper import GripperKeyboard, ZERO, buttons as gripper_buttons
+ from communication.teleop_master import (FOLLOW_WINDOW_RAD, MAGIC_BUTTON, MAX_BIG_AGE,
+                                          MAX_SMALL_AGE, ROOT, pump_big)
+ 
+@@ -58,8 +58,8 @@
+               + ("仅控制夹爪，不读取小臂 CAN。" if self.gripper_only else
+                  "等待小臂升力完成后记录两臂起点；大臂沿用固件窗口及现有保护。"), flush=True)
+         if self.keyboard is not None:
+-            print("GRIPPER 位置控制：O 打开到0rad、C 闭合到2rad、空格保持当前位置、Ctrl+C 释放后退出。\n"
+-                  "GRIPPER 请求：保持当前位置" + ("（预览，不发送）" if not self.send else ""), flush=True)
++            print("GRIPPER：O 打开、C 闭合、空格零力矩、Ctrl+C 退出；按一次保持，终端须获得焦点。\n"
++                  "GRIPPER 请求：零力矩" + ("（预览，不发送）" if not self.send else ""), flush=True)
+         self.thread = threading.Thread(target=self._run, name="gravity-teleop", daemon=True)
+         self.thread.start()
+ 
+@@ -137,14 +137,14 @@
+             status = "夹爪控制已停止。" if self.gripper_only else "小臂补偿继续，Ctrl+C 退出。"
+             print(f"TELEOP STOP: {exc}；{status}", file=sys.stderr, flush=True)
+         finally:
+-            # Same stream owner releases position output, including on receive/sample faults.
++            # Same stream owner sends zero, including on receive/sample faults.
+             # mask=0 must not refresh any six-axis target or its timeout.
+             if self.send and self.keyboard is not None and self.stream is not None:
+-                self.keyboard.release()
++                self.keyboard.zero()
+                 try:
+-                    self._write([0.0]*6, 0, RELEASE)
++                    self._write([0.0]*6, 0, ZERO)
+                 except Exception as exc:
+-                    print(f"GRIPPER 释放发送失败：{exc}；板端沿用150ms超时保持当前位置。",
++                    print(f"GRIPPER 零力矩发送失败：{exc}；板端沿用150ms超时清零。",
+                           file=sys.stderr, flush=True)
+ 
+     def close(self):
+--- a/small_arm/communication/gripper.py
++++ b/small_arm/communication/gripper.py
+@@ -2,10 +2,10 @@
+ import os
+ import sys
+ 
+-HOLD, OPEN, CLOSE, RELEASE = 0, 1, 2, 3
+-GRIPPER_MAGIC = 0xA7  # Position mode; archived torque mode used 0xA6.
++ZERO, OPEN, CLOSE = 0, 1, 2
++GRIPPER_MAGIC = 0xA6
+ CONTROL_MAGIC = 0xA5
+-LABELS = {HOLD: "保持当前位置", OPEN: "打开到 0 rad", CLOSE: "闭合到 2 rad"}
++LABELS = {ZERO: "零力矩", OPEN: "打开", CLOSE: "闭合"}
+ 
+ 
+ def buttons(action, mask):
+@@ -20,7 +20,7 @@
+             import msvcrt
+             console = msvcrt
+         self.console = console
+-        self.action = HOLD
++        self.action = ZERO
+         self._extended = False
+ 
+     def poll(self):
+@@ -36,10 +36,10 @@
+                 import _thread
+                 _thread.interrupt_main()
+                 return
+-            action = {"o": OPEN, "c": CLOSE, " ": HOLD}.get(key.lower())
++            action = {"o": OPEN, "c": CLOSE, " ": ZERO}.get(key.lower())
+             if action is not None and action != self.action:
+                 self.action = action
+                 print(f"GRIPPER 请求：{LABELS[action]}", flush=True)
+ 
+-    def release(self):
+-        self.action = RELEASE
++    def zero(self):
++        self.action = ZERO
+--- a/small_arm/communication/gripper_keyboard.py
++++ b/small_arm/communication/gripper_keyboard.py
+@@ -1,4 +1,4 @@
+-"""Keyboard-only UART7 position gripper: O=0rad, C=2rad, Space hold. No small-arm CAN."""
++"""Keyboard-only UART7 gripper control. No small-arm CAN access."""
+ import argparse
+ import math
+ import sys
+--- a/small_arm/docs/键盘夹爪控制.md
++++ b/small_arm/docs/键盘夹爪控制.md
+@@ -1,80 +1,88 @@
+-# 键盘夹爪位置控制（CAN6）
++# 键盘夹爪控制（CAN6）
+ 
+-当前夹爪使用 MIT 位置环，目标范围 **0～2 rad**。根据此前实机反馈的负方向打开，设定 **O 打开到 0 rad、C 闭合到 2 rad**。如果实机端点定义不同，交换 `MANIP_GRIPPER_OPEN_RAD` 和 `MANIP_GRIPPER_CLOSE_RAD` 即可，不要改键盘报文。
++控制大臂的 DM4310 夹爪，CAN ID 6（从零编号 J6，固件部分文档称 J7）。通过现有 Horco 无线 DAP → UART7 → CAN，不需要另外接串口或增加第七个关节角。
+ 
+-原力矩版本已完整归档到 [legacy/gripper_torque_20261219](../../legacy/gripper_torque_20261219/README.md)。本次没有编译或烧录固件；build 中已有 HEX/ELF/BIN 仍是此前的力矩版本。
++## 先烧录匹配固件
+ 
+-## 自己编译、烧录
++使用本地重新编译生成的 `large_arm/build/Manipulator_10010.hex` 或 `.elf`。旧固件不会执行新增的 UART7 夹爪指令。根据用户实机反馈，源码已将打开方向修正为负力矩、闭合方向修正为正力矩；此次方向修正按用户要求未代为编译，现有构建文件仍是修正前版本。
+ 
+-在 VS Code 的 PowerShell 终端执行：
++本机工具链已安装到 `D:\tools\arm-gnu-14.2\bin`，重新编译：
+ 
+ ```powershell
+ cd D:\work3\yaocaozuo\27jixiebi\large_arm
+ .\build.ps1 -ToolBin 'D:\tools\arm-gnu-14.2\bin' -Make 'C:\msys64\ucrt64\bin\mingw32-make.exe'
+ ```
+ 
+-成功后烧录新生成的 `build/Manipulator_10010.hex` 或 `.elf`，复位运行。编译本身不会烧录。电机驱动继续使用 MIT 模式，位置环通过 MIT 的 Kp/Kd 实现，不是切换到另一个驱动器报文模式。
++编译只生成文件，不下载到控制板。
+ 
+-## 使用
++## 单独控制夹爪
++
++在 PowerShell 中运行，终端保持焦点，不需要按回车：
+ 
+ ```powershell
+ cd D:\work3\yaocaozuo\27jixiebi\small_arm
+-py -3.10 -m communication.gripper_keyboard
++py -3.10 -m communication.gripper_keyboard --port COM15
+ ```
+ 
+-默认自动识别唯一的 Horco DAP；需指定时加 `--port COM15`，以实际端口为准。终端保持焦点，不需要回车。
++COM15 来自你之前的运行日志，按实际端口替换，也可省略 `--port COM15` 自动识别。单独模式不打开小臂 USB-CAN，需要大臂正常运行并有有效六轴遥测。六轴掩码为 0，不更新六轴位置目标或刷新六轴指令超时。
+ 
+ | 按键 | 行为 |
+ |---|---|
+-| O / o | 位置目标为 0 rad，打开后保持 |
+-| C / c | 位置目标为 2 rad，闭合后保持 |
+-| 空格 | 捕获按下时的实测位置，停止追端点并保持；不是回到 0 rad |
+-| Ctrl+C | 请求释放位置环（Kp=Kd=0、前馈力矩=0），然后退出 |
++| O / o | 打开方向力矩，按一次后保持 |
++| C / c | 闭合方向力矩，按一次后保持 |
++| 空格 | 夹爪 Kp、Kd、前馈力矩均请求为 0 |
++| Ctrl+C | 先请求夹爪零力矩，随后退出 |
+ 
+-启动时以实测位置建立保持目标，不自动回到开合端点。重复收到“保持”不会反复捕获位置，避免保持目标随着外力漂移。目标限制在 0～2 rad；如果反馈初始已经在此范围之外，参考从反馈起步，按设置速度回到最近边界，不能在不知道当前位置的情况下保证完全不动。
++启动默认零力矩。到达机械行程终点或夹住物体后仍持续输出指定力矩，不会自动检测开合完成。空格是零力矩请求，不是夹持保持或电机失能。
+ 
+-默认参考速度为 0.3 rad/s，完整 2 rad 行程约需 6.7 秒；实测速度受位置环和负载影响。到达目标后位置环继续保持，不再持续输出固定的 ±3 N·m，实际力矩由位置误差、Kp/Kd 和驱动器决定。夹住物体但未到位置目标时仍会施力，不是恒定夹持力模式。
+-
+-预览按键、只收遥测不发运动指令：
++只预览按键、不发送任何 0x0302：
+ 
+ ```powershell
+-py -3.10 -m communication.gripper_keyboard --preview
++py -3.10 -m communication.gripper_keyboard --port COM15 --preview
+ ```
+ 
+-小臂补偿＋大臂增量跟随＋键盘夹爪：
++## 与小臂重力补偿、大臂跟随同时使用
+ 
+ ```powershell
+-py -3.10 app.py --enable --teleop --gripper-keyboard --follow-joints 0,1,2,3,4,5 --scale 0.3 --duration 0 all
++py -3.10 app.py --enable --teleop --gripper-keyboard --follow-port COM15 --follow-joints 0,1,2,3,4,5 --scale 0.3 --duration 0 all
+ ```
+ 
+-`--scale 0.3` 替换成已经调好的小臂倍率。现有六轴跟随窗口 ±0.80 rad 和六轴控制逻辑保留；不要另外开程序抢占 DAP 串口。单独夹爪模式不访问小臂 CAN，但仍需要大臂有有效遥测。
++`--scale 0.3` 换成已调好的小臂补偿倍率。原有增量跟随和当前固件 ±0.80 rad 窗口保留。键盘与六轴目标在同一个 DAP 通信线程、同一份报文中发送；不要同时启动另一个占用 DAP 串口的程序。
+ 
+-## 位置参数
++补偿下预览六轴和键盘，暂不发大臂目标：
+ 
+-`large_arm/application/manipulator/manipulator_config.h`：
++```powershell
++py -3.10 app.py --enable --teleop-preview --gripper-keyboard --follow-port COM15 --scale 0.3 --duration 0 all
++```
++
++终端显示 `GRIPPER 请求：打开/闭合/零力矩`。现有遥测没有夹爪角度或力矩，因此这不是执行到位回执。
++
++## 力矩与方向设置
++
++修改 `large_arm/application/manipulator/manipulator_config.h` 并重新编译烧录：
+ 
+ ```c
+-#define MANIP_GRIPPER_MIN_RAD      0.0f
+-#define MANIP_GRIPPER_MAX_RAD      2.0f
+-#define MANIP_GRIPPER_OPEN_RAD     MANIP_GRIPPER_MIN_RAD
+-#define MANIP_GRIPPER_CLOSE_RAD    MANIP_GRIPPER_MAX_RAD
+-#define MANIP_GRIPPER_KP           5.0f
+-#define MANIP_GRIPPER_KD           0.2f
+-#define MANIP_GRIPPER_SPEED_RAD_S  0.3f
++#define MANIP_GRIPPER_TORQUE       3.0f
++#define MANIP_GRIPPER_OPEN_TORQUE  MANIP_GRIPPER_TORQUE
++#define MANIP_GRIPPER_CLOSE_TORQUE MANIP_GRIPPER_TORQUE
++#define MANIP_GRIPPER_OPEN_SIGN    -1.0f
++#define MANIP_GRIPPER_KD           0.05f
+ ```
+ 
+-Kp/Kd 是当前位置环调试初值，未经实机调参，不承诺切换位置环能消除之前的持续抖动。若实际模式、驱动器电流环或机械因素有问题，位置环也可能抖。修改参数后需重新编译烧录。
++当前开合幅值沿用原来的 3 N·m。可以给 OPEN_TORQUE 和 CLOSE_TORQUE 分别设置非负幅值。按用户实机反馈，OPEN_SIGN 已设为 `-1.0f`，即负力矩打开、正力矩闭合。开合时沿用 Kd=0.05，空格时 Kd=0。实际输出受 MIT 编码量化和电机驱动范围影响。
+ 
+-## 通信和退出
++用户反馈空格后持续抖动或嗡鸣。目前源码空格后请求 Kp=Kd=前馈力矩=0，仍然保持电机使能，不能据此把持续振动归因于开合 3 N·m。DM4310 当前力矩编码范围为 ±10 N·m、12 bit，整数截断使浮点 0 编码为 2047；按同一范围解码约为 −0.00244 N·m，且是固定偏差，不代表程序在交替输出正负力矩。应结合夹爪驱动模式、实际电流/力矩、状态码和总线上的实际命令排查；减小开合力矩可以减轻动作冲击，但不能保证消除零力矩后的持续振动。此次没有擅自降低力矩、改变空格语义或改为失能。
+ 
+-保持原 39 字节 0x0302 帧，仍走原 UART7：
++## 通信约定与停止
+ 
+-- `button[0]`：0 保持当前位置、1 打开、2 闭合、3 释放（程序退出用）。
+-- `button[1]`：位置版标记 **0xA7**，与历史力矩版 0xA6 区分。
++原 39 字节 0x0302 帧不变，仍为 `6 float + 6 button`：
++
++- `button[0]`：0 零力矩、1 打开、2 闭合。
++- `button[1]`：0xA6，表示该帧包含键盘夹爪控制。
+ - `button[2..3]`：0。
+-- `button[4]`：六轴掩码；仅夹爪时为 0，不更新六轴目标和计时。
++- `button[4]`：原六轴掩码；0 表示只控制夹爪。
+ - `button[5]`：沿用 0xA5。
+ 
+-上位机与固件必须配套更新；旧力矩报文不会驱动新版位置夹爪，不能只更新一端。原 USART1 的夹爪固定力矩回退已从现行输出中移除，六轴 USART1 接收继续保留。
++不带 0xA6 的旧跟随帧和 `--cmdtest` 全零测试帧不会刷新或改变 UART7 夹爪动作。UART7 首次接管后不自动退回旧 USART1 按键力矩。
+ 
+-没有有效夹爪帧超过原有 150 ms 时，取消开合目标并捕获当前位置保持；故障、离线或失能时取消位置输出。正常退出由原串口线程发送释放帧；释放成功后，即使该帧超时，也不会自动重新使能位置环。释放帧若因断线无法到达，则板端执行超时保持。终端显示的是请求状态，现有遥测没有夹爪执行到位回执。
++沿用原 `MANIP_CMD_TIMEOUT_MS=150`：没有新的有效夹爪帧超过 150 ms，板端清除动作及阻尼。现有安全锁存、电机离线或失能时也请求零输出。上位机正常退出及反馈异常时，由原串口发送线程尝试发 mask=0 的零力矩帧；串口断开时由板端超时处理。没有修改现有六轴限位、重力倍率或超时数值。
+--- a/small_arm/tests/test_gripper.py
++++ b/small_arm/tests/test_gripper.py
+@@ -7,7 +7,7 @@
+ from unittest.mock import Mock, patch
+ 
+ from can import gravity_comp as comp
+-from communication.gripper import GripperKeyboard, HOLD, OPEN, CLOSE, RELEASE, GRIPPER_MAGIC
++from communication.gripper import GripperKeyboard, ZERO, OPEN, CLOSE, GRIPPER_MAGIC
+ from communication.gripper_keyboard import main
+ from communication.gravity_teleop import GravityTeleop
+ from control.joint_mapper import JointMap
+@@ -32,7 +32,7 @@
+         keyboard = GripperKeyboard(console)
+         with contextlib.redirect_stdout(io.StringIO()) as out:
+             for key, expected in (("O", OPEN), ("o", OPEN), ("C", CLOSE),
+-                                  (" ", HOLD), ("z", HOLD), ("c", CLOSE)):
++                                  (" ", ZERO), ("z", ZERO), ("c", CLOSE)):
+                 console.keys.append(key)
+                 keyboard.poll()
+                 self.assertEqual(keyboard.action, expected)
+@@ -40,8 +40,8 @@
+             console.keys.extend(["\xe0", "O", "\x00", "C"])
+             keyboard.poll()
+             self.assertEqual(keyboard.action, CLOSE)
+-            keyboard.release()
+-            self.assertEqual(keyboard.action, RELEASE)
++            keyboard.zero()
++            self.assertEqual(keyboard.action, ZERO)
+         self.assertEqual(out.getvalue().count("GRIPPER 请求"), 4)
+ 
+     def test_packets_keep_joint_mask_and_support_gripper_only(self):
+@@ -55,7 +55,7 @@
+                 if not only:
+                     session.update(dict(encoder_rad=[0]*6, ages_s=[.001]*6))
+                 with patch.object(time, "monotonic", clock.monotonic):
+-                    for key, action in ((None, HOLD), ("O", OPEN), ("c", CLOSE), (" ", HOLD)):
++                    for key, action in ((None, ZERO), ("O", OPEN), ("c", CLOSE), (" ", ZERO)):
+                         if key is not None:
+                             console.keys.append(key)
+                         session._tick()
+@@ -70,7 +70,7 @@
+                 if only:
+                     self.assertIsNone(session._sample)
+ 
+-    def test_preview_does_not_send_even_final_release(self):
++    def test_preview_does_not_send_even_final_zero(self):
+         stream, console = Stream(), Console()
+         console.keys.append("O")
+         session = GravityTeleop(JointMap(), (), gripper_keyboard=True, gripper_only=True)
+@@ -82,7 +82,7 @@
+         self.assertEqual(session.keyboard.action, OPEN)
+         self.assertEqual(stream.writes, [])
+ 
+-    def test_exit_sends_release_with_zero_joint_mask_on_same_worker(self):
++    def test_exit_sends_zero_mask_and_zero_action_on_same_worker(self):
+         stream, console = Stream(), Console()
+         session = GravityTeleop(JointMap(), (3,), send=True, gripper_keyboard=True)
+         session.stream, session.keyboard = stream, GripperKeyboard(console)
+@@ -91,10 +91,10 @@
+         session._run()
+         values = struct.unpack_from("<6f6B", stream.writes[-1], 7)
+         self.assertEqual(values[:6], (0,)*6)
+-        self.assertEqual(values[6:], (RELEASE, GRIPPER_MAGIC, 0, 0, 0, 0xA5))
+-        self.assertEqual(session.keyboard.action, RELEASE)
++        self.assertEqual(values[6:], (ZERO, GRIPPER_MAGIC, 0, 0, 0, 0xA5))
++        self.assertEqual(session.keyboard.action, ZERO)
+ 
+-    def test_feedback_failure_attempts_release_without_replaying_joint_targets(self):
++    def test_feedback_failure_still_attempts_zero_without_replaying_joint_targets(self):
+         stream = Stream()
+         session = GravityTeleop(JointMap(), (), send=True, gripper_keyboard=True, gripper_only=True)
+         session.stream, session.keyboard = stream, GripperKeyboard(Console())
+@@ -105,7 +105,7 @@
+         self.assertEqual(session.failure, "unplugged")
+         self.assertEqual(len(stream.writes), 1)
+         self.assertEqual(struct.unpack_from("<6B", stream.writes[0], 31),
+-                         (RELEASE, GRIPPER_MAGIC, 0, 0, 0, 0xA5))
++                         (ZERO, GRIPPER_MAGIC, 0, 0, 0, 0xA5))
+ 
+     def test_cli_and_standalone_lifecycle(self):
+         self.assertTrue(comp.parse_args(["--teleop-preview", "--gripper-keyboard"]).gripper_keyboard)

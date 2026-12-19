@@ -1,0 +1,62 @@
+[
+  {
+    "path": "large_arm/application/manipulator/gripper_control.c",
+    "torque_sha256": "5d38fcfdf4a181b54ca93fc8d3b1861df684b8a0fba796190c05cd01a2455a5e",
+    "position_sha256": "5227d007cba434aad588b93e80e1740679a79eadccc12f99af365f8d73ce1c00"
+  },
+  {
+    "path": "large_arm/application/manipulator/gripper_control.h",
+    "torque_sha256": "11c0aa139dba58748582b3848c2677f04c87de8c1e2cc0ac1a303a7dea939124",
+    "position_sha256": "83e3350184551b34bb0efa22939bc853c78c1f89717ee412e958a5ffacc62f9b"
+  },
+  {
+    "path": "large_arm/application/manipulator/manipulator.c",
+    "torque_sha256": "f5f8edca31971f26258b8589d03e4b981eb6c6257cabada528b14a38d3720ac9",
+    "position_sha256": "de3042b2f63ec08c87f6df680c7d5da8214c62fadd77f22c5e1cda7c3257e1f2"
+  },
+  {
+    "path": "large_arm/application/manipulator/manipulator_config.h",
+    "torque_sha256": "fb3fbd5a9f52f7c5014e85797233ac43848f2248a7bdca4bf8a41a6b17bc90fa",
+    "position_sha256": "d9679ac7b6a854fb6c1d437ee3ae41d9c1f7337762deb3c6812428a8bfd484fb"
+  },
+  {
+    "path": "large_arm/Makefile",
+    "torque_sha256": "7f5543ae9ad3cd050ae20f3e497180c063ca8e25ef1d45074f3b0f1c6acab188",
+    "position_sha256": "7f5543ae9ad3cd050ae20f3e497180c063ca8e25ef1d45074f3b0f1c6acab188"
+  },
+  {
+    "path": "large_arm/tests/check.ps1",
+    "torque_sha256": "d630ce6d206d1c1bb4330060bc507f8b779107dcf18b0303fc6e73c1501d7d99",
+    "position_sha256": "7245ae1c38d87f23400829062b499a076b41980ae1dd5076b96f4077fc666375"
+  },
+  {
+    "path": "large_arm/tests/gripper_host.c",
+    "torque_sha256": "ab4a9fbf83c4d4cf8611d46a707163accb1fad2d1d4e253f14161d1f9374f1ec",
+    "position_sha256": "5319a1dc3157f5f7b8c40bcf37b0d8f0414a043ada378bd0e2db84b012269632"
+  },
+  {
+    "path": "small_arm/communication/gravity_teleop.py",
+    "torque_sha256": "c9e51ddddeaaf83252af17ea7f86eb84fb496e2afe12dbddfbd3cef2c50f8ad7",
+    "position_sha256": "a62b74d428707715162257dd71a9fb842a1437bd374f4040830bfa7f8fef3ece"
+  },
+  {
+    "path": "small_arm/communication/gripper.py",
+    "torque_sha256": "4a561b0561d4acf6c902c403651db2bfcc180c82352e4de66a0fc88649994b62",
+    "position_sha256": "6928ae7dfc3d0303a9201b535c9a1b48c960a587d337784ee11d2ece6d6d511a"
+  },
+  {
+    "path": "small_arm/communication/gripper_keyboard.py",
+    "torque_sha256": "9501c8aa56663de59c08a824840a053ce73efb1bd8581c113da98895bbf9a5f5",
+    "position_sha256": "a02da388bb3079d7384768cdbe91bde0f1fcf2560d9729b6a39ba08105633c01"
+  },
+  {
+    "path": "small_arm/docs/键盘夹爪控制.md",
+    "torque_sha256": "624f9e51a45a79d28ff6b3a40e415ca5be46ad99e09a1ef19f3003e02a8fa32a",
+    "position_sha256": "a9c2e022948a8d38f39d351ea4d042aa1b888ef07020991a0727d3b75645b7b7"
+  },
+  {
+    "path": "small_arm/tests/test_gripper.py",
+    "torque_sha256": "039d9e32fa193d8702f78469ef24aa768bca8ead41e8e0e3a3fb9aada9d7da05",
+    "position_sha256": "3bf9efd7a0f92d0157adce0b710105ca46550624b0988aee99340c14748dcd17"
+  }
+]

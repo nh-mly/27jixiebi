@@ -10,11 +10,12 @@ from dynamics.urdf_gravity import encoder_to_q, vector
 
 class Trial(MotorManager):
     def __init__(self, args, model, calibration, configs, policy, signs, ctrl, motors,
-                 writer=None, log_handle=None):
+                 writer=None, log_handle=None, teleop=None):
         self.args, self.model, self.calibration = args, model, calibration
         self.configs, self.policy, self.signs = configs, policy, signs
         self.ctrl, self.motors, self.writer = ctrl, motors, writer
         self.log_handle = log_handle
+        self.teleop = teleop
         self.attempted, self.last_commands = [], {}
         self.braking_latched = False
         self.run_started = None
@@ -62,6 +63,8 @@ class Trial(MotorManager):
                 self.last_ramp_factor = factor
             elif self.preview_stats:
                 self.preview_stats.observe(elapsed, sample, rows)
+            if self.teleop is not None and factor >= 1.0:
+                self.teleop.update(sample)
             self.write_log(elapsed, "enabled" if self.args.enable else "preview", factor, sample, q, rows)
             if time.monotonic()-last_print >= 1/self.args.rate:
                 print_rows(q, rows, self.args.enable, sample.get("feedback_torques"))

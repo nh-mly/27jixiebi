@@ -1,0 +1,438 @@
+--- a/large_arm/application/manipulator/manipulator.c
++++ b/large_arm/application/manipulator/manipulator.c
+@@ -33,6 +33,7 @@
+ static float s_u7_anchor[MANIP_ARM_JOINT_NUM];
+ static uint8_t s_u7_anchor_valid;
+ static uint8_t s_u7_active;
++static uint8_t s_u7_fixed_speed;
+ static uint32_t s_u7_axis_mask;
+ static uint32_t s_last_u7_cmd_count;
+ 
+@@ -253,6 +254,7 @@
+         s_filters[i].max_pos = kManipJointParams[i].q_max;
+     }
+     s_u7_active = 0U;
++    s_u7_fixed_speed = 0U;
+     s_u7_axis_mask = 0U;
+     s_u7_anchor_valid = 0U;
+ }
+@@ -671,13 +673,16 @@
+                 {
+                     float command[MANIP_ARM_JOINT_NUM];
+                     const uint32_t axis_mask = (uint32_t)g_u7_cmd_last_button[MANIP_U7_MASK_BUTTON_INDEX];
++                    const uint8_t fixed_speed =
++                        (g_u7_cmd_last_button[MANIP_U7_ALIGN_BUTTON_INDEX] == MANIP_U7_ALIGN_BUTTON_VALUE);
+                     s_auto_zero_active = 0U;
+                     if (load_u7_command(axis_mask, command) != 0U)
+                     {
+-                        if (s_command_active == 0U || s_u7_active == 0U)
++                        if (s_command_active == 0U || s_u7_active == 0U || s_u7_fixed_speed != fixed_speed)
+                             reset_filters_to_feedback();
+                         memcpy(s_target, command, sizeof(s_target));
+                         s_u7_active = 1U;
++                        s_u7_fixed_speed = fixed_speed;
+                         s_u7_axis_mask = axis_mask;
+                         s_command_active = 1U;
+                         s_last_cmd_tick = now;
+@@ -739,7 +744,11 @@
+                     if (s_u7_active != 0U && (s_u7_axis_mask & (1UL << i)) == 0U)
+                         continue;
+ 
+-                    JointFilter_Update(&s_filters[i], s_target[i], MANIP_FILTER_DT_S);
++                    if (s_u7_active != 0U && s_u7_fixed_speed != 0U)
++                        JointFilter_UpdateFixedSpeed(&s_filters[i], s_target[i],
++                                                    MANIP_U7_ALIGN_SPEED_RAD_S, MANIP_FILTER_DT_S);
++                    else
++                        JointFilter_Update(&s_filters[i], s_target[i], MANIP_FILTER_DT_S);
+ 
+                     if (MANIP_TRACKING_PROT &&
+                         (JointFilter_TrackingSafe(&s_filters[i],
+--- a/large_arm/application/manipulator/manipulator_config.h
++++ b/large_arm/application/manipulator/manipulator_config.h
+@@ -39,6 +39,12 @@
+ #define MANIP_U7_MAGIC_BUTTON_VALUE    0xA5U
+ #define MANIP_U7_FOLLOW_MAX_OFFSET_RAD 0.80f
+ 
++/* 原始角对齐：button[3]=0x5A 时，以固定低速生成位置参考。
++ * 不改变重力矩、±0.40rad 会话窗口、关节软限位或原有故障保护。 */
++#define MANIP_U7_ALIGN_BUTTON_INDEX    3U
++#define MANIP_U7_ALIGN_BUTTON_VALUE    0x5AU
++#define MANIP_U7_ALIGN_SPEED_RAD_S     0.01f  /* 约 0.573 度/秒 */
++
+ /* 重力控制模式：0=纯 MIT 位置；3=POSITION+FF（位置控制 + 重力前馈） */
+ #define MANIP_GRAVITY_MODE             3U
+ 
+--- a/large_arm/modules/algorithm/joint_filter/joint_filter.c
++++ b/large_arm/modules/algorithm/joint_filter/joint_filter.c
+@@ -1,5 +1,6 @@
+ #include "joint_filter.h"
+ #include <math.h>
++#include <stddef.h>
+ 
+ /* 注意参数顺序：limit_num(value, max, min) */
+ static float limit_num(float num, float max, float min)
+@@ -72,6 +73,27 @@
+     }
+ }
+ 
++void JointFilter_UpdateFixedSpeed(JointFilter_t *filter, float q_cmd, float speed, float dt)
++{
++    if (filter == NULL || dt <= 0.0f || speed <= 0.0f)
++        return;
++
++    q_cmd = limit_num(q_cmd, filter->max_pos, filter->min_pos);
++    const float error = q_cmd - filter->target_pos;
++    const float velocity = fminf(speed, filter->max_vel);
++    const float step = velocity * dt;
++    if (fabsf(error) <= step)
++    {
++        filter->target_pos = q_cmd;
++        filter->target_vel = 0.0f;
++    }
++    else
++    {
++        filter->target_vel = (error > 0.0f) ? velocity : -velocity;
++        filter->target_pos += filter->target_vel * dt;
++    }
++}
++
+ uint8_t JointFilter_TrackingSafe(const JointFilter_t *filter, float feedback, float max_error)
+ {
+     if (filter == NULL)
+--- a/large_arm/modules/algorithm/joint_filter/joint_filter.h
++++ b/large_arm/modules/algorithm/joint_filter/joint_filter.h
+@@ -29,6 +29,9 @@
+ /* 单步更新，dt 必须与实际控制周期一致（100 Hz 时为 0.01 s） */
+ void JointFilter_Update(JointFilter_t *filter, float q_cmd, float dt);
+ 
++/* 固定低速参考：每周期最多前进 speed*dt，到达目标即停，沿用现有位置限幅。 */
++void JointFilter_UpdateFixedSpeed(JointFilter_t *filter, float q_cmd, float speed, float dt);
++
+ /* 参考位置与反馈位置误差超过 max_error 时返回 0 */
+ uint8_t JointFilter_TrackingSafe(const JointFilter_t *filter, float feedback, float max_error);
+ 
+--- a/large_arm/tests/check.ps1
++++ b/large_arm/tests/check.ps1
+@@ -12,6 +12,10 @@
+     $expect = @("1",$frames[0],"OK",$frames[2],"0 0 0 0","0 0 0 0")
+     if ($LASTEXITCODE -or ($actual -join "|") -cne ($expect -join "|")) {throw "Protocol mismatch"}
+     Write-Output "PASS UART8 protocol vectors"
++    & $Compiler "-std=c11" "-Wall" "-Wextra" "-Imodules/algorithm/joint_filter" tests/joint_filter_host.c modules/algorithm/joint_filter/joint_filter.c -o build/joint_filter_host.exe -lm
++    if ($LASTEXITCODE) { throw "Joint filter host build failed" }
++    & .\build\joint_filter_host.exe
++    if ($LASTEXITCODE) { throw "Joint filter check failed" }
+ } finally {
+     $env:PATH = $oldPath
+     Pop-Location
+--- /dev/null
++++ b/large_arm/tests/joint_filter_host.c
+@@ -0,0 +1,54 @@
++#include "joint_filter.h"
++#include <assert.h>
++#include <math.h>
++#include <stdio.h>
++
++static void reach(float start, float goal, float expected)
++{
++    JointFilter_t filter;
++    JointFilter_Init(&filter, start, 6.0f, 0.3f, 0.8f, -1.0f, 1.0f);
++    for (unsigned i = 0; i < 20000U; ++i)
++    {
++        const float previous = filter.target_pos;
++        JointFilter_UpdateFixedSpeed(&filter, goal, 0.01f, 0.01f);
++        assert(fabsf(filter.target_pos - previous) <= 0.0001005f);
++        assert(fabsf(filter.target_vel) <= 0.01f);
++        if (expected > start)
++            assert(filter.target_pos >= previous && filter.target_pos <= expected);
++        else
++            assert(filter.target_pos <= previous && filter.target_pos >= expected);
++        if (filter.target_pos == expected)
++        {
++            assert(filter.target_vel == 0.0f);
++            JointFilter_UpdateFixedSpeed(&filter, goal, 0.01f, 0.01f);
++            assert(filter.target_pos == expected && filter.target_vel == 0.0f);
++            return;
++        }
++    }
++    assert(!"fixed-speed target was not reached");
++}
++
++int main(void)
++{
++    reach(-0.5f, 0.5f, 0.5f);
++    reach(0.5f, -0.5f, -0.5f);
++    reach(0.0f, 3.0f, 1.0f);
++    reach(0.0f, -3.0f, -1.0f);
++    reach(0.0f, 0.000025f, 0.000025f);
++    /* Feedback can initially lie outside the configured range; return slowly. */
++    reach(-1.01f, 0.0f, 0.0f);
++    JointFilter_t filter;
++    JointFilter_Init(&filter, 0.0f, 6.0f, 0.005f, 0.8f, -1.0f, 1.0f);
++    JointFilter_UpdateFixedSpeed(&filter, 1.0f, 0.01f, 0.01f);
++    assert(fabsf(filter.target_pos - 0.00005f) < 0.0000001f);
++    assert(filter.target_vel == 0.005f);
++    /* Reverse a moving target without carrying the previous velocity. */
++    JointFilter_UpdateFixedSpeed(&filter, -1.0f, 0.01f, 0.01f);
++    assert(fabsf(filter.target_pos) < 0.0000001f);
++    assert(filter.target_vel == -0.005f);
++    assert(JointFilter_TrackingSafe(&filter, 0.2f, 0.1f) == 0U);
++    JointFilter_ResetToPosition(&filter, 0.3f);
++    assert(filter.target_pos == 0.3f && filter.target_vel == 0.0f);
++    puts("PASS fixed-speed reference, bounds, direction, reset and tracking protection");
++    return 0;
++}
+--- a/small_arm/can/gravity_comp.py
++++ b/small_arm/can/gravity_comp.py
+@@ -82,6 +82,8 @@
+     p.add_argument("--follow-port", help="wireless DAP port; auto-detect by default")
+     p.add_argument("--follow-rate", type=positive, default=25.0, help="DAP send rate Hz, 10..30 (default 25)")
+     p.add_argument("--follow-mapping", type=Path, default=DEFAULT_MAPPING, help="relative mode uses mapping signs")
++    p.add_argument("--align-small", action="store_true",
++                   help="target=small raw angle; requires new firmware fixed-speed alignment support (0.01 rad/s)")
+     p.add_argument("joints", nargs="*", help="select joints, e.g. j1 j2, or all for all six small-arm joints")
+     args = p.parse_args(argv)
+     args.small_arm_free = args.mode == "free"
+@@ -112,8 +114,8 @@
+                 raise ValueError("--teleop requires --follow-joints, e.g. --follow-joints 3")
+             if not 10 <= args.follow_rate <= 30:
+                 raise ValueError("--follow-rate must be 10..30 Hz")
+-        elif args.follow_joints or args.follow_port:
+-            raise ValueError("--follow-joints/--follow-port require --teleop or --teleop-preview")
++        elif args.follow_joints or args.follow_port or args.align_small:
++            raise ValueError("--follow-joints/--follow-port/--align-small require --teleop or --teleop-preview")
+         args.axes = parse_output_joints(args.joints)
+         args.axis_scales = [args.scale]*6
+         if getattr(args, "scale_per_joint", None) is not None:
+@@ -207,7 +209,8 @@
+             return 0
+         if args.teleop or args.teleop_preview:
+             teleop = GravityTeleop(load_joint_map(args.follow_mapping, strict=True), args.follow_axes,
+-                                   send=args.teleop, port=args.follow_port, rate=args.follow_rate)
++                                   send=args.teleop, port=args.follow_port, rate=args.follow_rate,
++                                   align_small=args.align_small)
+         handle, writer = open_log(args.csv, args.axes, show_torque=args.show_torque)
+         factory = controller_factory or backend_factory(args)
+         ctrl = factory(device, channel)
+--- a/small_arm/communication/gravity_teleop.py
++++ b/small_arm/communication/gravity_teleop.py
+@@ -13,12 +13,15 @@
+ from communication.teleop_master import (FOLLOW_WINDOW_RAD, MAGIC_BUTTON, MAX_BIG_AGE,
+                                          MAX_SMALL_AGE, ROOT, pump_big)
+ 
++ALIGN_BUTTON = 0x5A  # button[3]; firmware generates a 0.01 rad/s position reference.
++
+ 
+ class GravityTeleop:
+-    def __init__(self, mapping, joints, *, send=False, port=None, rate=25.0,
++    def __init__(self, mapping, joints, *, send=False, port=None, rate=25.0, align_small=False,
+                  stream_factory=None):
+         self.mapping, self.joints = mapping, tuple(joints)
+         self.send, self.port, self.rate = send, port, rate
++        self.align_small = align_small
+         self.stream_factory = stream_factory or HorcoStream
+         self.mask = sum(1 << joint for joint in self.joints)
+         self.decoder = FeedbackDecoder()
+@@ -45,9 +48,13 @@
+                 break
+             time.sleep(.005)
+         self._check_big(time.monotonic())
++        mode = "raw-align (target=small_raw, firmware fixed speed)" if self.align_small else "relative"
+         print(f"TELEOP {'SEND' if self.send else 'PREVIEW'}: {port} | "
+-              f"CAN={self.joints} rate={self.rate:g}Hz | relative | {self.mapping.describe()}\n"
++              f"CAN={self.joints} rate={self.rate:g}Hz | {mode} | {self.mapping.describe()}\n"
+               "等待小臂升力完成后记录两臂起点；大臂沿用固件 ±0.40rad 窗口及现有保护。", flush=True)
++        if self.align_small:
++            print("RAW ALIGN: 目标直接等于小臂原始角，忽略 sign/zero；"
++                  "需烧录支持 button[3]=0x5A 的新固件，固定参考速度默认 0.01rad/s。", flush=True)
+         self.thread = threading.Thread(target=self._run, name="gravity-teleop", daemon=True)
+         self.thread.start()
+ 
+@@ -85,14 +92,16 @@
+             self.small_start, self.big_start = small, tuple(actual)
+             print("TELEOP START: " + " ".join(
+                 f"CAN{i} small={small[i]:+.4f} big={actual[i]:+.4f}" for i in self.joints), flush=True)
+-        mapped = [self.big_start[i] + self.mapping.sign[i] * (small[i] - self.small_start[i])
+-                  for i in range(6)]
++        mapped = list(small) if self.align_small else [
++            self.big_start[i] + self.mapping.sign[i] * (small[i] - self.small_start[i])
++            for i in range(6)]
+         if self.send and now >= self.next_send and not self._stop.is_set():
+             target = list(actual)
+             for joint in self.joints:
+                 target[joint] = mapped[joint]
+             self.sequence = (self.sequence + 1) & 0xFF
+-            packet = frame_0302(self.sequence, target, (0, 0, 0, 0, self.mask, MAGIC_BUTTON))
++            packet = frame_0302(self.sequence, target,
++                                (0, 0, 0, ALIGN_BUTTON if self.align_small else 0, self.mask, MAGIC_BUTTON))
+             if self.stream.write(packet) != len(packet):
+                 raise OSError("0x0302 帧写入不完整")
+             self.sent += 1
+--- /dev/null
++++ b/small_arm/docs/大臂低速对齐与限幅位置.md
+@@ -0,0 +1,86 @@
++# 大臂按小臂原始角低速对齐
++
++报文 `CAN0 小臂=... 目标=... 大臂=...` 中，“小臂”和“大臂”是两端编码器实测角，“目标”由上位机计算。原增量模式让大臂复制小臂相对启动姿态的变化，不要求两端原始角相等。
++
++增加 `--align-small` 后，选中轴的目标直接取“小臂”原始角，忽略映射文件的 sign 和 zero。大臂从当前实测位置起步，向这个目标低速运动；小臂继续运动时，目标随其更新。这个模式对齐的是读数，机械姿态是否一致取决于两臂的零位及安装方向。
++
++## 使用前先编译并烧录新大臂固件
++
++固定速度轨迹在 STM32 的 100 Hz 控制任务中生成。上位机通过原有 0x0302 的 `button[3]=0x5A` 请求低速模式；轴掩码和 `button[5]=0xA5` 沿用原协议。不带低速标记的旧命令继续使用原来的滤波轨迹。
++
++**旧固件会忽略这个低速标记，因此必须先烧录此次新固件；只更新 Python 不能实现这里的固定低速。**
++
++```powershell
++cd D:\work3\yaocaozuo\27jixiebi\large_arm
++# 将路径换成你机器上的 Arm GNU Toolchain bin 目录
++.\build.ps1 -ToolBin 'C:\path\to\arm-none-eabi\bin' -Make 'C:\msys64\ucrt64\bin\mingw32-make.exe'
++```
++
++烧录本次生成的 `build/Manipulator_10010.hex` 或 `.elf`，再启动上位机。不要用旧构建文件代替。上电仍执行原有电机任务；此次没有自动烧录或运行实机。
++
++## 运行命令
++
++在 `small_arm` 目录，先预览原始角目标；这条命令会开启小臂补偿，不给大臂发送运动目标：
++
++```powershell
++cd D:\work3\yaocaozuo\27jixiebi\small_arm
++py -3.10 app.py --enable --teleop-preview --align-small --scale 0.3 --duration 0 all
++```
++
++大臂只选 CAN0 低速对齐：
++
++```powershell
++py -3.10 app.py --enable --teleop --align-small --follow-joints 0 --scale 0.3 --duration 0 all
++```
++
++大臂六轴选择方式：
++
++```powershell
++py -3.10 app.py --enable --teleop --align-small --follow-joints 0,1,2,3,4,5 --scale 0.3 --duration 0 all
++```
++
++`--scale 0.3` 仍只控制小臂补偿倍率，用你已调好的值替换。DAP 默认自动识别，你提供的日志实际识别到 COM15；需要指定时增加 `--follow-port COM15`。`Ctrl+C` 沿用原来的停止跟随、小臂降力及失能处理。
++
++不加 `--align-small` 就继续使用原增量跟随模式。
++
++## 固定速度在哪里修改
++
++`large_arm/application/manipulator/manipulator_config.h`：
++
++```c
++#define MANIP_U7_ALIGN_SPEED_RAD_S     0.01f
++```
++
++默认每个轴的位置参考以 0.01 rad/s（约 0.573°/秒）向目标推进，100 Hz 下每步约 0.0001 rad；最后不足一步时停在目标。相差 1 rad 约需 100 秒。实际电机由原 MIT 位置环跟踪，实际速度会受到负载、控制误差等影响，不能理解为实测速度绝对恒定。
++
++到达目标后保持；后续目标变化仍使用同一低速。代码也沿用每轴已有 `max_vel` 上限。
++
++## 三种限幅分别在哪里
++
++此次不修改下面任何限幅数值，均由你自行决定是否调整。修改源码后需要重新编译并烧录；仅修改文件不会改变板上正在运行的固件。
++
++| 作用 | 文件 | 参数 |
++|---|---|---|
++| 重力前馈力矩上限，单位 N·m | `large_arm/modules/gravity/gravity_urdf.c` | `g_gravity_limit[6]` |
++| 相对本次会话起点的跟随窗口，单位 rad | `large_arm/application/manipulator/manipulator_config.h` | `MANIP_U7_FOLLOW_MAX_OFFSET_RAD`，当前 0.40f |
++| 各轴允许的编码器角度范围，单位 rad | `large_arm/application/manipulator/manipulator_params.h` | 每轴 `.q_min` / `.q_max` |
++
++重力力矩当前配置，按 CAN0..CAN5 排列：
++
++```c
++volatile float g_gravity_limit[GRAVITY_DOF] = {0.2f, 25.0f, 18.0f, 8.0f, 1.0f, 0.02f};
++```
++
++需要提高某轴重力前馈上限，就调整该轴这一项；运行中也可以通过调试器写对应的 RAM 变量，复位会恢复源码默认值。`g_gravity_gain` / `g_gravity_scale` 控制重力倍率，不是力矩上限。当前模式 3 下，`g_gravity_limit` 限制的是前馈项，位置环的 Kp/Kd 力矩还有电机驱动的最终范围限制。
++
++跟随窗口当前为：
++
++```c
++#define MANIP_U7_FOLLOW_MAX_OFFSET_RAD 0.40f
++```
++
++增大它可以扩大本次起点附近的可用行程；**现有实现写 0 表示窗口缩成 0，不是关闭限幅。** 若要去掉会话窗口这个步骤，实际逻辑在 `manipulator.c` 的 `load_u7_command()` 中：`lo/hi` 是起点±窗口，随后设置滤波器范围并截断目标；应将该范围改成对应关节范围并保持目标截断，而不是只删掉一个宏。此次没有替你改变这段逻辑。
++
++软限位需依据大臂真实机械行程设置，不用于补偿两臂零位差。当前 CAN1 为 −1.5989～0.86 rad，CAN2 为 −1.1637～0 rad。你给的小臂目标 CAN1=−1.7542、CAN2=−3.0779 超出这两个范围，因此不能据此承诺六轴都能达到原始角相等；±0.40 rad 的会话窗口也可能先截断其他轴。
++
++两臂机械姿态需要一致时，应标定并使用正确的方向、零位映射，原始编码器读数直接相等不代表姿态相同。
+--- a/small_arm/docs/重力补偿主从跟随.md
++++ b/small_arm/docs/重力补偿主从跟随.md
+@@ -1,6 +1,6 @@
+ # 小臂重力补偿时，大臂随小臂运动
+ 
+-本文说明当前增量跟随。低速原始角对齐已从运行代码撤回，历史实现及恢复说明见 [legacy 归档](../../legacy/low_speed_alignment_20261219/README.md)。
++本文说明默认增量跟随。如需“大臂原始角逐渐等于小臂原始角”，新增可选参数 `--align-small`，须先烧录支持固定低速的新固件，详见[大臂低速对齐与限幅位置](大臂低速对齐与限幅位置.md)。
+ 
+ 在 `D:\work3\yaocaozuo\27jixiebi\small_arm` 运行。沿用现有正式大臂固件，无需为此次整合重新烧录；固件须与当前源码一致，已支持 UART7 0x0302 跟随和模式 3。
+ 
+--- a/small_arm/README.md
++++ b/small_arm/README.md
+@@ -38,4 +38,4 @@
+ 
+ 无线自检单独启动。`app.py` 默认不发送大臂目标；增加 `--enable --teleop --follow-joints ...` 可在小臂重力补偿时让大臂增量跟随，共用一次 USB-CAN 连接。完整命令见[重力补偿主从跟随](docs/重力补偿主从跟随.md)。
+ 
+-低速原始角对齐功能已撤回，修改记录及恢复补丁归档在 [legacy](../legacy/low_speed_alignment_20261219/README.md)，当前入口不提供 `--align-small`。
++按小臂原始角低速对齐：增加 `--align-small`，并先编译烧录支持固定低速的新大臂固件。速度设置和限幅修改位置见[大臂低速对齐与限幅位置](docs/大臂低速对齐与限幅位置.md)。
+--- a/small_arm/tests/test_gravity_teleop.py
++++ b/small_arm/tests/test_gravity_teleop.py
+@@ -11,7 +11,7 @@
+ from unittest.mock import Mock, patch
+ 
+ from can import gravity_comp as comp
+-from communication.gravity_teleop import GravityTeleop
++from communication.gravity_teleop import ALIGN_BUTTON, GravityTeleop
+ from communication.protocol import FeedbackDecoder
+ from communication.crc import crc8, crc16
+ from control.joint_mapper import JointMap
+@@ -36,6 +36,37 @@
+ 
+ 
+ class GravityTeleopTests(unittest.TestCase):
++    def test_raw_alignment_sends_small_angle_and_firmware_low_speed_marker(self):
++        clock, stream = Clock(), Stream()
++        # Deliberately non-identity mapping: raw alignment must ignore it.
++        session = GravityTeleop(JointMap(sign=(-1,)*6, zero=(9,)*6), (0, 2, 5),
++                                send=True, align_small=True)
++        session.stream = stream
++        small = (-1.4845, -1.7542, -3.0779, -3.0898, .2207, 3.6510)
++        actual = FeedbackDecoder().feed(FEEDBACK, 0)[0].feedback.actual_rad
++        with patch.object(time, "monotonic", clock.monotonic), contextlib.redirect_stdout(io.StringIO()):
++            session.update(dict(encoder_rad=small, ages_s=[.001]*6))
++            session._tick()
++            clock.now = .05
++            changed = list(small)
++            changed[0] += .02
++            session.update(dict(encoder_rad=changed, ages_s=[.001]*6))
++            session._tick()
++        for packet, expected in zip(stream.writes, (small, changed)):
++            values = struct.unpack_from("<6f6B", packet, 7)
++            for i in range(6):
++                self.assertAlmostEqual(values[i], expected[i] if i in (0, 2, 5) else actual[i], places=6)
++            self.assertEqual(values[6:], (0, 0, 0, ALIGN_BUTTON, 0x25, 0xA5))
++
++    def test_raw_alignment_preview_shows_raw_target_without_sending(self):
++        session = GravityTeleop(JointMap(zero=(9,)*6), (3,), align_small=True)
++        session.stream = Stream()
++        session.update(dict(encoder_rad=[0, 0, 0, -3.0898, 0, 0], ages_s=[.001]*6))
++        with contextlib.redirect_stdout(io.StringIO()) as out:
++            session._tick()
++        self.assertIn("目标=-3.0898", out.getvalue())
++        self.assertEqual(session.stream.writes, [])
++
+     def test_start_opens_only_dap_and_waits_for_recorded_telemetry(self):
+         port = SimpleNamespace(device="COM9", vid=0xFAED, pid=0x4873)
+         serial_module, tools_module, ports_module = (ModuleType(name) for name in
+@@ -189,9 +220,11 @@
+         self.assertEqual(args.axes, tuple(range(6)))
+         self.assertEqual(args.follow_axes, (2, 4))
+         self.assertEqual(comp.parse_args(["--teleop-preview"]).follow_axes, tuple(range(6)))
++        self.assertTrue(comp.parse_args(["--teleop-preview", "--align-small"]).align_small)
++        self.assertFalse(args.align_small)
+         for argv in (["--teleop", "--follow-joints", "3"],
+                      ["--enable", "--teleop", "all"], ["--status", "--teleop-preview"],
+                      ["--zero", "--teleop-preview"], ["--teleop-preview", "--follow-joints", "6"],
+-                     ["--teleop-preview", "--follow-rate", "nan"]):
++                     ["--teleop-preview", "--follow-rate", "nan"], ["--align-small"]):
+             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                 comp.parse_args(argv)

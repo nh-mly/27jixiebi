@@ -12,6 +12,10 @@ try {
     $expect = @("1",$frames[0],"OK",$frames[2],"0 0 0 0","0 0 0 0")
     if ($LASTEXITCODE -or ($actual -join "|") -cne ($expect -join "|")) {throw "Protocol mismatch"}
     Write-Output "PASS UART8 protocol vectors"
+    & $Compiler "-std=c11" "-Wall" "-Wextra" "-Werror" "-Iapplication/manipulator" tests/gripper_host.c application/manipulator/gripper_control.c -o build/gripper_host.exe -lm
+    if ($LASTEXITCODE) { throw "Gripper host build failed" }
+    & .\build\gripper_host.exe
+    if ($LASTEXITCODE) { throw "Gripper state check failed" }
 } finally {
     $env:PATH = $oldPath
     Pop-Location

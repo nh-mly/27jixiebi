@@ -1,0 +1,62 @@
+[
+  {
+    "path": "large_arm/application/manipulator/manipulator.c",
+    "snapshot_sha256": "cbde6b75f1e94295361e267fd885156d53da4144ee61b0bf63e8186316135e4b",
+    "rollback_sha256": "8683feeafbc59772381b7d8ce6704dad24fe36a6d396bee004a00f70b542c1e3"
+  },
+  {
+    "path": "large_arm/application/manipulator/manipulator_config.h",
+    "snapshot_sha256": "c72c945d9842ba399dc68371a6f60c47aff7612a8b41de5d7cd8bc2eeafb24d1",
+    "rollback_sha256": "1691ccfcbd1b4f54625542ef174628aeabe67ca5b3e73dbbbabd2c399aa41440"
+  },
+  {
+    "path": "large_arm/modules/algorithm/joint_filter/joint_filter.c",
+    "snapshot_sha256": "214a453543be6f9a842ddec1624026eabf23bb219ce0dc6fd75f57bc0881b05d",
+    "rollback_sha256": "09d11c00e6e88670e731c181fa7e3e567a56c94a56eb980d11bda2e40f1dc410"
+  },
+  {
+    "path": "large_arm/modules/algorithm/joint_filter/joint_filter.h",
+    "snapshot_sha256": "9002d0852b0ea6ea6123f8e1cd3d8f349443542f383e58c5d3218ca15a813a29",
+    "rollback_sha256": "7423f682114ebc02cacd217530fec615c55798287e1d4cd852bda221b501bce3"
+  },
+  {
+    "path": "large_arm/tests/check.ps1",
+    "snapshot_sha256": "9da660b174362f71b8d607de618fffd234ac57f86824d076c4d14427dc9c86c2",
+    "rollback_sha256": "a6c676f43a930a7f08efcda7347a0b90d63c441a2411b8acd731938ed20aed8c"
+  },
+  {
+    "path": "large_arm/tests/joint_filter_host.c",
+    "snapshot_sha256": "95f59dcf39b05d04606fb9934a94b3fb1d046864dab1a88a9e59ef758ab3bada",
+    "rollback_sha256": null
+  },
+  {
+    "path": "small_arm/can/gravity_comp.py",
+    "snapshot_sha256": "ff86af60a8c4c9980b5b0f69c6957399f1cd17b1eb1cd6c07ac5abb90eb4fa00",
+    "rollback_sha256": "789820544520e5b95f47c505439b6958c508efe73a019508f9ec422918725224"
+  },
+  {
+    "path": "small_arm/communication/gravity_teleop.py",
+    "snapshot_sha256": "36be8fd1e1e4c840f7969a0b96e1f3a37d250dc38c195551f4c5b130e72e3489",
+    "rollback_sha256": "e728f50daf7a6c8cd6ab7e4432281f03509080249f5c479b1891acd02cb4616a"
+  },
+  {
+    "path": "small_arm/docs/大臂低速对齐与限幅位置.md",
+    "snapshot_sha256": "d417e1916f7a059abddb95a38b2d19014a773b8ff17a652c3dbcd92b774eef71",
+    "rollback_sha256": null
+  },
+  {
+    "path": "small_arm/docs/重力补偿主从跟随.md",
+    "snapshot_sha256": "fe3d55cab18ec09913759815180dfb36c34ad13efa30586afde688ba8577d876",
+    "rollback_sha256": "c94c1f716bc1bdeb29e9de7f8964571d285c2c5d10266c23467c563c7d0b0b18"
+  },
+  {
+    "path": "small_arm/README.md",
+    "snapshot_sha256": "4c82b093a2691039dda1beeec752e96cf3ddc183c088442608541fa51bbc2ba8",
+    "rollback_sha256": "1459156973c1610cadb5cf4ff62d4e751919c0f3ea891aa340b634281d93682b"
+  },
+  {
+    "path": "small_arm/tests/test_gravity_teleop.py",
+    "snapshot_sha256": "985b861ca539bd1d2fcafb07e879f9289577a5c3b258bb3e6c298c5bb24313e6",
+    "rollback_sha256": "de06b562b08504fbff723aa1f0aeb4c9ca858a15925b80ee6ef01469bf63cf6d"
+  }
+]

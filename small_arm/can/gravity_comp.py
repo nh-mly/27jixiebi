@@ -21,6 +21,9 @@ from hardware.motor_manager import verify_motor
 from dynamics.urdf_gravity import ArmModel, load_calibration, parse_output_joints, vector
 from control.control_loop import Trial
 from control.telemetry import open_log, print_rows
+from control.joint_mapper import load as load_joint_map
+from communication.teleop_master import DEFAULT_MAPPING, parse_joints as parse_follow_joints
+from communication.gravity_teleop import GravityTeleop
 from control.gravity_controller import (Overspeed, POSITION_MODES, MIT_KD_MAX,
                                         DEFAULT_POLICY, DEFAULT_TUNING, load_policy, prepare, calculate)
 
@@ -72,6 +75,14 @@ def parse_args(argv=None):
     p.add_argument("--verify-attempts", type=int, default=2,
                    help="read-only range verification attempts on timeout, default 2")
     p.add_argument("--csv", type=Path, help="pose and selected candidate/sent torque log")
+    follow = p.add_mutually_exclusive_group()
+    follow.add_argument("--teleop", action="store_true", help="send big-arm relative targets while compensating")
+    follow.add_argument("--teleop-preview", action="store_true", help="show relative targets without sending 0x0302")
+    p.add_argument("--follow-joints", help="big-arm CAN axes, e.g. 3 or 0,1,2,3,4,5; preview defaults to all")
+    p.add_argument("--follow-port", help="wireless DAP port; auto-detect by default")
+    p.add_argument("--follow-rate", type=positive, default=25.0, help="DAP send rate Hz, 10..30 (default 25)")
+    p.add_argument("--follow-mapping", type=Path, default=DEFAULT_MAPPING, help="relative mode uses mapping signs")
+    p.add_argument("--gripper-keyboard", action="store_true", help="UART7 position gripper: O=0rad, C=2rad, Space hold")
     p.add_argument("joints", nargs="*", help="select joints, e.g. j1 j2, or all for all six small-arm joints")
     args = p.parse_args(argv)
     args.small_arm_free = args.mode == "free"
@@ -92,6 +103,18 @@ def parse_args(argv=None):
     args.policy = args.policy or DEFAULT_POLICY
     args.tuning = args.tuning or DEFAULT_TUNING
     try:
+        args.follow_axes = parse_follow_joints(args.follow_joints) if args.follow_joints else tuple(range(6))
+        if args.teleop or args.teleop_preview:
+            if args.mode != "free" or args.status or args.disable_only or args.zero or args.q is not None:
+                raise ValueError("--teleop/--teleop-preview require live free mode")
+            if args.teleop and not args.enable:
+                raise ValueError("--teleop requires --enable for small-arm gravity compensation")
+            if args.teleop and not args.follow_joints:
+                raise ValueError("--teleop requires --follow-joints, e.g. --follow-joints 3")
+            if not 10 <= args.follow_rate <= 30:
+                raise ValueError("--follow-rate must be 10..30 Hz")
+        elif args.follow_joints or args.follow_port or args.gripper_keyboard:
+            raise ValueError("--follow-joints/--follow-port/--gripper-keyboard require --teleop or --teleop-preview")
         args.axes = parse_output_joints(args.joints)
         args.axis_scales = [args.scale]*6
         if getattr(args, "scale_per_joint", None) is not None:
@@ -156,7 +179,7 @@ def check_small_arm_trial(args, calibration, configs, policy, signs):
 
 def main(argv=None, *, controller_factory=None):
     args = parse_args(argv)
-    ctrl, motors, handle, trial = None, [], None, None
+    ctrl, motors, handle, trial, teleop = None, [], None, None, None
     code, normal = 2, False
     try:
         model = ArmModel(args.urdf)
@@ -183,6 +206,10 @@ def main(argv=None, *, controller_factory=None):
                                 target_encoder=encoder if args.mode == "lock" else None)
             print_rows(q, rows, False)
             return 0
+        if args.teleop or args.teleop_preview:
+            teleop = GravityTeleop(load_joint_map(args.follow_mapping, strict=True), args.follow_axes,
+                                   send=args.teleop, port=args.follow_port, rate=args.follow_rate,
+                                   gripper_keyboard=args.gripper_keyboard)
         handle, writer = open_log(args.csv, args.axes, show_torque=args.show_torque)
         factory = controller_factory or backend_factory(args)
         ctrl = factory(device, channel)
@@ -191,7 +218,9 @@ def main(argv=None, *, controller_factory=None):
             motors.append(motor)
             verify_motor(motor, config, args)
             print("VERIFIED " + config.describe())
-        trial = Trial(args, model, calibration, configs, policy, signs, ctrl, motors, writer, handle)
+        trial = Trial(args, model, calibration, configs, policy, signs, ctrl, motors, writer, handle, teleop)
+        if teleop is not None:
+            teleop.start()
         if args.status or args.disable_only:
             trial.check_or_disable()
         else:
@@ -211,6 +240,15 @@ def main(argv=None, *, controller_factory=None):
         print(f"STOP: {exc}", file=sys.stderr)
         code = 2
     finally:
+        # End serial output before the existing small-arm ramp-down/disable.
+        if teleop is not None:
+            try:
+                teleop.close()
+            except Exception as exc:
+                print(f"teleop close failed: {exc}", file=sys.stderr)
+                code = 2
+            if teleop.failure is not None:
+                code = 2
         if trial is not None and not trial.stop(normal):
             code = 2
             if trial.attempted:

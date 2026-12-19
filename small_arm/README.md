@@ -36,4 +36,8 @@ app.py 与 can/gravity_comp.py 使用同一入口。默认只读，兼容旧参�
 | 无线回环与串口测试 | [DAPLink 通信](docs/DAPLink通信.md) |
 | 数据格式 | [通信协议](docs/通信协议.md) |
 
-无线自检和本地补偿分别启动。当前 app.py 不会自动向外发送关节目标。
+无线自检单独启动。`app.py` 默认不发送大臂目标；增加 `--enable --teleop --follow-joints ...` 可在小臂重力补偿时让大臂增量跟随，共用一次 USB-CAN 连接。完整命令见[重力补偿主从跟随](docs/重力补偿主从跟随.md)。
+
+低速原始角对齐功能已撤回，修改记录及恢复补丁归档在 [legacy](../legacy/low_speed_alignment_20261219/README.md)，当前入口不提供 `--align-small`。
+
+键盘夹爪：`py -3.10 -m communication.gripper_keyboard --port COM15`；O 到0rad打开、C 到2rad闭合、空格保持当前位置。与主从跟随同时用时增加 `--gripper-keyboard`，需先烧录新版大臂固件，见[键盘夹爪控制](docs/键盘夹爪控制.md)。

@@ -1,6 +1,7 @@
 #include "manipulator.h"
 #include "manipulator_config.h"
 #include "manipulator_params.h"
+#include "gripper_control.h"
 #include "dmmotor.h"
 #include "joint_filter.h"
 #include "custom_controller.h"
@@ -20,8 +21,7 @@
 static DMMotorInstance *s_motors[MANIP_MOTOR_NUM];
 static JointFilter_t s_filters[MANIP_ARM_JOINT_NUM];
 static float s_target[MANIP_ARM_JOINT_NUM];
-static uint8_t s_buttons[CC_BUTTON_NUM];
-static uint8_t s_has_command;
+static GripperControl_t s_gripper;
 static uint8_t s_filters_ready;
 static uint8_t s_command_active;
 static uint8_t s_auto_zero_active;
@@ -111,6 +111,7 @@ static void safety_check(uint8_t online)
 {
     if (g_safety_reset != 0U)
     {
+        GripperControl_Stop(&s_gripper);
         g_safety_reset = 0U;
         g_safety_fault = 0U;
         g_safety_latched = 0U;
@@ -234,17 +235,13 @@ static uint8_t load_command(float out[MANIP_ARM_JOINT_NUM])
     if (!CC_GetLatest(&cmd))
         return 0U;
 
-    for (uint8_t i = 0U; i < CC_BUTTON_NUM; i++)
-        s_buttons[i] = cmd.button[i];
-    s_has_command = 1U;
-
     return convert_command(&cmd, out);
 }
 
 /* 路线B测试：UART7 收到的 0x0302 指令。button[4] 为允许跟随的 CAN 轴掩码，
  * button[5] 必须为 0xA5；选中轴目标限制在首次有效帧时各自实测位置
  * ±MANIP_U7_FOLLOW_MAX_OFFSET_RAD 内，未选中轴保持当前实测位置。
- * 不修改夹爪按键状态。 */
+ * 夹爪按键由 GripperControl 独立处理，不改变六轴跟随窗口。 */
 static void u7_end_follow(void)
 {
     for (uint8_t i = 0U; i < MANIP_ARM_JOINT_NUM; i++)
@@ -516,15 +513,17 @@ static void send_outputs(void)
         }
     }
 
-    /* 夹爪：第一帧有效指令前输出 0 力矩，避免上电意外夹紧 */
+    /* CAN6 使用 MIT 位置环；原 USART1 力矩回退已归档。 */
     if (s_motors[MANIP_GRIPPER_INDEX] != NULL)
     {
-        float torque = 0.0f;
-        if (s_has_command != 0U)
-            torque = (s_buttons[0] == 0xFFU) ? MANIP_GRIPPER_TORQUE : -MANIP_GRIPPER_TORQUE;
-
-        DMMotorSetMIT(s_motors[MANIP_GRIPPER_INDEX], 0.0f, 0.0f,
-                      0.0f, MANIP_GRIPPER_KD, torque);
+        DMMotorInstance *gripper = s_motors[MANIP_GRIPPER_INDEX];
+        const uint8_t healthy = (s_filters_ready != 0U && g_safety_latched == 0U &&
+            s_safety_grace == 0U && g_gravity_abort == 0U &&
+            DMMotorIsOnline(gripper) && DMMotorIsEnabled(gripper));
+        float position = 0.0f, kp = 0.0f, kd = 0.0f;
+        GripperControl_Output(&s_gripper, HAL_GetTick(), healthy, gripper->measure.position,
+                              MANIP_FILTER_DT_S, &position, &kp, &kd);
+        DMMotorSetMIT(gripper, position, 0.0f, kp, kd, 0.0f);
     }
 }
 
@@ -555,7 +554,6 @@ void ManipulatorInit(void)
     ArmTelemetryInit();
     arm_tool_init();
 
-    memset(s_buttons, 0, sizeof(s_buttons));
     LOGINFO("[manip] init done");
 }
 
@@ -671,22 +669,31 @@ void ManipulatorTask(void const *argument)
                 {
                     float command[MANIP_ARM_JOINT_NUM];
                     const uint32_t axis_mask = (uint32_t)g_u7_cmd_last_button[MANIP_U7_MASK_BUTTON_INDEX];
-                    s_auto_zero_active = 0U;
-                    if (load_u7_command(axis_mask, command) != 0U)
+                    uint8_t buttons[CC_BUTTON_NUM];
+                    for (uint8_t i = 0U; i < CC_BUTTON_NUM; ++i)
+                        buttons[i] = g_u7_cmd_last_button[i];
+                    (void)GripperControl_Accept(&s_gripper, buttons, HAL_GetTick());
+                    /* mask=0 is a gripper-only frame. Do not touch joint targets,
+                     * filter anchors or the joint-command timeout. */
+                    if (axis_mask != 0U)
                     {
-                        if (s_command_active == 0U || s_u7_active == 0U)
+                        s_auto_zero_active = 0U;
+                        if (load_u7_command(axis_mask, command) != 0U)
+                        {
+                            if (s_command_active == 0U || s_u7_active == 0U)
+                                reset_filters_to_feedback();
+                            memcpy(s_target, command, sizeof(s_target));
+                            s_u7_active = 1U;
+                            s_u7_axis_mask = axis_mask;
+                            s_command_active = 1U;
+                            s_last_cmd_tick = now;
+                        }
+                        else
+                        {
+                            s_command_active = 0U;
+                            u7_end_follow();
                             reset_filters_to_feedback();
-                        memcpy(s_target, command, sizeof(s_target));
-                        s_u7_active = 1U;
-                        s_u7_axis_mask = axis_mask;
-                        s_command_active = 1U;
-                        s_last_cmd_tick = now;
-                    }
-                    else
-                    {
-                        s_command_active = 0U;
-                        u7_end_follow();
-                        reset_filters_to_feedback();
+                        }
                     }
                 }
             }

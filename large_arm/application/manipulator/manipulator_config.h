@@ -24,9 +24,20 @@
 /* 跟随误差保护：参考位置与反馈位置差超限时停止追新目标 */
 #define MANIP_TRACKING_PROT        1
 
-/* 夹爪：纯力矩开合 */
-#define MANIP_GRIPPER_TORQUE       3.0f
-#define MANIP_GRIPPER_KD           0.05f
+/* 夹爪 MIT 位置环；按实机负方向打开，O=0rad，C=2rad。 */
+#define MANIP_GRIPPER_MIN_RAD      0.0f
+#define MANIP_GRIPPER_MAX_RAD      2.0f
+#define MANIP_GRIPPER_OPEN_RAD     MANIP_GRIPPER_MIN_RAD
+#define MANIP_GRIPPER_CLOSE_RAD    MANIP_GRIPPER_MAX_RAD
+#define MANIP_GRIPPER_KP           5.0f
+#define MANIP_GRIPPER_KD           0.2f
+#define MANIP_GRIPPER_SPEED_RAD_S  0.3f
+
+/* UART7 位置夹爪：沿用 0x0302，button[1]=0xA7，button[0]=0保持/1开/2合/3释放。
+ * 六轴 mask 可以为 0（仅夹爪）；超时沿用 MANIP_CMD_TIMEOUT_MS。 */
+#define MANIP_U7_GRIPPER_ACTION_INDEX 0U
+#define MANIP_U7_GRIPPER_MAGIC_INDEX  1U
+#define MANIP_U7_GRIPPER_MAGIC_VALUE  0xA7U
 
 /* 路线B：UART7 0x0302 遥操作测试（纯位置，按掩码选轴跟随）。
  * 仅当 0x0302 的 button[5] == 0xA5 时应用；button[4] 为本次允许跟随的 CAN 轴掩码
@@ -37,7 +48,7 @@
 #define MANIP_U7_MASK_BUTTON_INDEX     4U
 #define MANIP_U7_MAGIC_BUTTON_INDEX    5U
 #define MANIP_U7_MAGIC_BUTTON_VALUE    0xA5U
-#define MANIP_U7_FOLLOW_MAX_OFFSET_RAD 0.40f
+#define MANIP_U7_FOLLOW_MAX_OFFSET_RAD 0.80f
 
 /* 重力控制模式：0=纯 MIT 位置；3=POSITION+FF（位置控制 + 重力前馈） */
 #define MANIP_GRAVITY_MODE             3U

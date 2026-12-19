@@ -7,7 +7,7 @@
 需要 Arm GNU Toolchain 14.2 和 GNU Make。工具已在 PATH 中时可省略路径设置。下面是本机 PowerShell 示例。
 
 ~~~powershell
-$env:ARM_GCC_BIN = 'D:\gw\xpack-arm-none-eabi-gcc-14.2.1-1.1\bin'
+$env:ARM_GCC_BIN = 'D:\tools\arm-gnu-14.2\bin'
 & .\build.ps1 -Make 'C:\msys64\ucrt64\bin\mingw32-make.exe'
 & .\daplink_test\build.ps1
 & .\tests\check.ps1 -Compiler 'C:\msys64\ucrt64\bin\gcc.exe'
@@ -27,4 +27,4 @@ $env:ARM_GCC_BIN = 'D:\gw\xpack-arm-none-eabi-gcc-14.2.1-1.1\bin'
 - [通信协议](doc/通信协议.md)、[板端实现](modules/protocol/daplink/) 和 [接线](doc/UART7接线说明.md)
 - [原工程资料](doc/原工程_README.md)
 
-UART7 自检和原控制程序分别编译。正式控制任务尚未接入无线协议，不能把测试固件作为正式固件使用。
+UART7 自检和正式控制程序分别编译。正式固件已支持 UART7 0x0302 六轴跟随及 CAN6 键盘夹爪位置控制（0～2rad），不能把测试固件作为正式固件使用。键盘操作和参数见[键盘夹爪控制](../small_arm/docs/键盘夹爪控制.md)。
