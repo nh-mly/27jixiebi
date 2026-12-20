@@ -2,53 +2,79 @@
 
 #include <math.h>
 
-/* -------------------------------------------------------------------------
- * 可写入参数
- *
- * 默认值来自同学 v3 实机拟合版本：
- *   gravity/arm_v7_model/urdf/arm_v7_gravity_fit_v3.urdf
- *   config/arm_v7_calibration.json (revision 3)
- *   config/gravity_tuning.json
- *   v3 free 实测逐轴 --scale
- *
- * 所有变量都是 RAM 变量，复位/断电恢复默认。
- * ---------------------------------------------------------------------- */
-volatile uint8_t  g_gravity_mode = 3;       /* 当前调试默认 FREE；量产/首次上电可设 0 */
-volatile uint8_t  g_gravity_active = 1;     /* 1=软件力矩模式（含 ramp-down） */
-volatile uint32_t g_gravity_mask = 0x3FU;   /* 默认六轴全选；台架单轴测试时改对应 bit */
+/* 调参只看下面这一段。
+ * 所有六个数的数组，顺序都是：J0、J1、J2、J3、J4、J5（CAN0～CAN5），不含夹爪。
+ * J1对应第二个数，J2对应第三个数。角度单位rad，1rad约57.3度。
+ * 当前使用模式3；标注其他模式专用的参数，不影响当前正常跟随。
+ * 源码改值需要重新编译烧录；调试器临时改值，重启后恢复源码值。
+ */
+
+/* 控制模式：0=位置控制，不加重力；1=自由补偿；2=固定位置保持；3=位置跟随+重力补偿；4=移动后停在哪就保持在哪。
+ * 启动模式还由 manipulator_config.h 的 MANIP_GRAVITY_MODE 设置，当前为3。 */
+volatile uint8_t  g_gravity_mode = 3;
+volatile uint8_t  g_gravity_active = 1;
+/* 参与重力补偿的轴：0x3F=全部六轴。它不是跟随选轴开关，通常保持原值。 */
+volatile uint32_t g_gravity_mask = 0x3FU;
+
 volatile uint8_t  g_gravity_reset = 0U;
 volatile uint8_t  g_gravity_abort = 0U;
 volatile uint8_t  g_gravity_fault = 0U;
 
+/* 全部电机的重力倍率：1.0=100%，0.5=50%。只调一个电机时，改下面scale中对应的数。 */
 volatile float g_gravity_gain = 1.0f;
-/* v3 实测逐轴 scale：J2/J3 为 1.1/1.3；J1/J4/J5/J6 为 1.0 */
-volatile float g_gravity_scale[GRAVITY_DOF] = {1.0, 1.1, 1.3, 1.0, 1.0, 1.0};
-volatile int8_t g_gravity_dir[GRAVITY_DOF] = {1, 1, 1, 1,-1, 1};
-volatile float g_gravity_limit[GRAVITY_DOF] = {0.2f, 25.0f, 18.0f, 8.0f, 1.0f, 0.02f};
 
-/* v3 gravity_tuning.json：damping_kd 全 0 */
+/* 每个电机的重力倍率：数越大，补偿力矩幅值越大。最终倍率=gain×scale。
+ * 例如只调J1，就改第二个数1.1；1.1表示110%。 */
+volatile float g_gravity_scale[GRAVITY_DOF] = {1.0, 1.1, 1.3, 1.0, 1.0, 1.0};
+
+/* 每个电机的重力补偿方向：只填1或-1。改符号会反转补偿力矩，不改变跟随方向。 */
+volatile int8_t g_gravity_dir[GRAVITY_DOF] = {1, 1, 1, 1,-1, 1};
+
+/* 每个电机的补偿力矩上限，单位N·m。当前模式3下只限制前馈，不限制位置环的总力矩。 */
+volatile float g_gravity_limit[GRAVITY_DOF] = {0.2f, 28.0f, 18.0f, 8.0f, 1.0f, 0.02f};
+
+/* 运动阻力：数越大，运动阻力越大。单位N·m/(rad/s)。模式1、4使用，当前模式3不使用。 */
 volatile float g_gravity_damping[GRAVITY_DOF] = {0, 0, 0, 0, 0, 0};
-/* v3 tuning：j3/j4（本工程 J4/J5）0.6 / 0.2 N.m */
-volatile float g_gravity_friction_c[GRAVITY_DOF] = {0, 0, 0, 0.6f, 0.2f, 0};
+
+/* 摩擦助力大小，单位N·m：运动后沿运动方向加力；数越大，助力越大。模式1、3使用。 */
+volatile float g_gravity_friction_c[GRAVITY_DOF] = {0, 0.1, 0.1, 0.6f, 0.2f, 0};
+/* 随速度增加的助力，单位N·m/(rad/s)：数越大，速度越快时增加的助力越多。0=关闭这一项。 */
 volatile float g_gravity_friction_v[GRAVITY_DOF] = {0, 0, 0, 0,0.0,0};
+
+/* 摩擦助力的启动速度，单位rad/s：速度不超过此值时不加助力；数越大，越不容易启动助力。 */
 volatile float g_gravity_friction_deadband[GRAVITY_DOF] = {0.05f, 0.05f, 0.6f, 0.05f, 0.1f, 0.05f};
 
-/* v3 gravity_tuning.json：hold 参数（当前不启用 lock/hold 也不影响 free） */
-volatile float g_gravity_hold_kp[GRAVITY_DOF] = {0.5f, 100.0f, 80.0f, 5.0f, 10.0f, 0.0f};
-volatile float g_gravity_hold_kd[GRAVITY_DOF] = {0.05f, 3.0f, 6.0f, 0.05f, 0.2f, 0.0f};
+/* 位置保持力度：数越大，偏离保持位置后拉回的力越大。单位N·m/rad。只供模式2、4使用。 */
+volatile float g_gravity_hold_kp[GRAVITY_DOF] = {0.5f, 150.0f, 100.0f, 8.0f, 10.0f, 0.0f};
+/* 位置保持的阻尼：数越大，越抑制运动。单位N·m/(rad/s)。只供模式2、4使用。
+ * 当前模式3的位置Kp、Kd在 manipulator_params.h，修改这里不会改变正常跟随的Kp、Kd。 */
+volatile float g_gravity_hold_kd[GRAVITY_DOF] = {0.05f, 5.0f, 6.0f, 0.2f, 0.2f, 0.0f};
+
+/* 模式2允许偏离保持位置的最大角度，单位rad；超过后中止。当前模式3不使用。 */
 volatile float g_gravity_hold_err[GRAVITY_DOF] = {0.35f, 0.35f, 0.6f, 0.35f, 0.6f, 0.35f};
+
+/* 模式4松开保持的角度，单位rad：偏离保持位置超过此值，就允许重新移动。 */
 volatile float g_gravity_hold_release_err[GRAVITY_DOF] = {0.10f, 0.10f, 0.10f, 0.10f, 0.10f, 0.10f};
+/* 模式4判断正在移动的速度，单位rad/s：超过此值松开保持；低于阈值且无角度超差时捕获位置。 */
 volatile float g_gravity_hold_vel = 0.08f;
 volatile uint8_t g_gravity_hold_active = 0U;
 volatile float g_gravity_hold_target[GRAVITY_DOF];
 
+/* 补偿逐渐加到设定值需要的时间，单位秒：越大，加力越慢。模式1、2切到0时也按此时间降力。 */
 volatile float g_gravity_ramp_s = 1.0f;
+/* 实际速度保护阈值，单位rad/s：任一关节速度绝对值超过此值，中止正常补偿。 */
 volatile float g_gravity_max_speed = 3.0f;
+/* 模式1、2、4的刹车速度边界，单位rad/s：达到此值不再施加阻尼刹车。需大于max_speed。 */
 volatile float g_gravity_brake_abort_speed = 5.0f;
+/* 模式1、2、4的阻尼刹车最长时间，单位秒：超时结束刹车。当前模式3故障时直接撤掉输出。 */
 volatile float g_gravity_brake_timeout = 1.0f;
+/* 刹车时判断已降到低速的标准，单位rad/s。 */
 volatile float g_gravity_brake_stop_speed = 0.5f;
+/* 满足低速判断后，继续等待多久结束刹车，单位秒。 */
 volatile float g_gravity_brake_settle = 0.1f;
-volatile float g_gravity_max_temp = 60.0f;
+/* 过温阈值，单位℃：J0～J5任一电机的MOS或转子温度超过此值，触发过温处理；不含夹爪。 */
+volatile float g_gravity_max_temp = 80.0f;
+/* 阻尼刹车力度：数越大，请求的刹车越强；实际值还会受力矩上限约束。 */
 volatile float g_gravity_brake_kd = 5.0f;
 
 volatile float g_gravity_encoder[GRAVITY_DOF];
@@ -65,19 +91,13 @@ volatile float g_gravity_kd_out[GRAVITY_DOF];
 volatile float g_gravity_out[GRAVITY_DOF];
 volatile float g_gravity_ramp = 0.0f;
 
-/* -------------------------------------------------------------------------
- * URDF 常量（来源：gravity/arm_v7_model/urdf/arm_v7.urdf，已清理重复 joint6）
- * ---------------------------------------------------------------------- */
 typedef struct { float x, y, z; } Vec3;
 typedef struct { float m[4][4]; } Mat4;
 
-/* 与 v3 上位机模型 (urdf_gravity.py GRAVITY = -9.79665) 保持一致，
- * 否则固件力矩整体比 v3 拟合结果大约 0.102%。 */
 static const float kGravityAccel = 9.79665f;
 static const float kMitKdMax = 5.0f;
 static const float kMitKdStep = 5.0f / 4095.0f;
 
-/* 来源：arm_v7_gravity_fit_v3.urdf（v3 实机拟合版本） */
 static const float kMass[GRAVITY_DOF] = {
     2.0106f, 2.986673832f, 2.029224000f, 0.664983780f, 0.073296774f, 0.270662334f
 };
@@ -118,16 +138,12 @@ static const Vec3 kJointAxis[GRAVITY_DOF] = {
     {0.0f, 0.0f, -1.0f}
 };
 
-/* v3 calibration rev3：用户已把标准参考姿态设为电机硬件零位，软件 offset 全 0 */
 static const float kEncoderZero[GRAVITY_DOF] = {
     0.0f, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f
 };
 
 static const int8_t kPositionSign[GRAVITY_DOF] = {-1, -1, -1, -1, 1, 1};
 
-/* -------------------------------------------------------------------------
- * 4x4 / Vec3
- * ---------------------------------------------------------------------- */
 static Mat4 mat4_identity(void)
 {
     Mat4 t = {{{0.0f}}};
@@ -227,9 +243,6 @@ static Vec3 vec3_cross(Vec3 a, Vec3 b)
     return o;
 }
 
-/* -------------------------------------------------------------------------
- * 纯模型：输入 URDF q，输出 hold_torque
- * ---------------------------------------------------------------------- */
 static void model_torque(const float q[GRAVITY_DOF], float hold[GRAVITY_DOF])
 {
     Mat4 twist = mat4_identity();
@@ -252,6 +265,7 @@ static void model_torque(const float q[GRAVITY_DOF], float hold[GRAVITY_DOF])
 
     for (uint8_t i = 0U; i < GRAVITY_DOF; i++)
     {
+
         float external = 0.0f;
         for (uint8_t j = i; j < GRAVITY_DOF; j++)
         {
@@ -269,9 +283,6 @@ static void encoder_to_q(const float encoder[GRAVITY_DOF], float q[GRAVITY_DOF])
         q[i] = (float)kPositionSign[i] * (encoder[i] - kEncoderZero[i]);
 }
 
-/* -------------------------------------------------------------------------
- * 预览接口：只算 scaled gravity，不含模式/斜坡/保护
- * ---------------------------------------------------------------------- */
 void GravityUrdf_Calculate(const float encoder[GRAVITY_DOF],
                            float torque[GRAVITY_DOF])
 {
@@ -321,9 +332,6 @@ void GravityUrdf_Calculate(const float encoder[GRAVITY_DOF],
     }
 }
 
-/* -------------------------------------------------------------------------
- * 完整控制律
- * ---------------------------------------------------------------------- */
 static uint8_t s_last_mode = 0U;
 static uint8_t s_shutdown = 0U;
 static uint8_t s_shutdown_mode = 0U;
@@ -445,7 +453,7 @@ static void abort_outputs(const float encoder[GRAVITY_DOF],
                           float t_ff[GRAVITY_DOF],
                           float kd_out[GRAVITY_DOF])
 {
-    /* 非软件力矩模式（OFF/POSITION+FF）直接零前馈，位置环自己负责。 */
+
     if (g_gravity_active == 0U)
     {
         for (uint8_t i = 0U; i < GRAVITY_DOF; i++)
@@ -480,7 +488,7 @@ static void abort_outputs(const float encoder[GRAVITY_DOF],
 
         if (fabsf(velocity[i]) >= g_gravity_brake_abort_speed)
         {
-            /* 超出刹车包络，不再用 D 项硬顶；外部支撑/断电。 */
+
             g_gravity_fault = 4U;
             continue;
         }
@@ -502,7 +510,7 @@ static void abort_outputs(const float encoder[GRAVITY_DOF],
         s_settle += dt;
         if (s_settle >= g_gravity_brake_settle)
         {
-            /* 已经停稳：结束本轮刹车，不再把超时误报成 fault 8。 */
+
             for (uint8_t i = 0U; i < GRAVITY_DOF; i++)
                 kd_out[i] = 0.0f;
             s_brake_done = 1U;
@@ -567,7 +575,6 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
 
     const uint8_t mode = g_gravity_mode;
 
-    /* 1/2 -> 0 时进入 ramp-down，期间仍按原软件模式输出。 */
     if (mode == 0U && s_shutdown == 0U && s_ramp > 0.0f &&
         (s_last_mode == 1U || s_last_mode == 2U))
     {
@@ -648,7 +655,7 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
 
     if (effective_mode == 0U)
     {
-        /* 只更新预览模型，不产生任何前馈/软件力矩。 */
+
         g_gravity_ramp = 0.0f;
         return;
     }
@@ -677,7 +684,6 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
         s_lock_captured = 0U;
     }
 
-    /* HOLD：移动时释放，停下后捕获新姿态并抱住。 */
     if (effective_mode == 4U)
     {
         if (mode != s_last_mode)
@@ -758,7 +764,6 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
     g_gravity_ramp = s_ramp;
     s_last_mode = mode;
 
-    /* 温度检查：六轴全部 */
     for (uint8_t i = 0U; i < GRAVITY_DOF; i++)
     {
         if (g_gravity_temp[i] > g_gravity_max_temp)
@@ -768,7 +773,6 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
         }
     }
 
-    /* 速度检查：六轴全部；选中轴才进入刹车 */
     for (uint8_t i = 0U; i < GRAVITY_DOF; i++)
     {
         const float speed = fabsf(velocity[i]);
@@ -784,7 +788,6 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
         }
     }
 
-    /* lock 模式：保持目标误差/参数检查（含 ramp-down 阶段） */
     if (effective_mode == 2U)
     {
         for (uint8_t i = 0U; i < GRAVITY_DOF; i++)
@@ -838,10 +841,7 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
         }
         else if (effective_mode == 4U)
         {
-            /*
-             * HOLD 的 native Kp/Kd 由 send_outputs() 直接写进 MIT，
-             * t_ff 只放重力。这里只记录用于观察的等效力矩。
-             */
+
             if (s_hold_active != 0U)
             {
                 const float error = s_hold_target[i] - encoder[i];
@@ -858,13 +858,13 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
         }
         else if (effective_mode == 3U)
         {
-            /* POSITION+FF: 保留摩擦补偿；软件阻尼/保持仍为 0 */
+
             friction = friction_torque(i, velocity[i]) * s_ramp;
         }
 
         float requested;
         if (effective_mode == 4U)
-            requested = gravity; /* native Kp/Kd 另发 */
+            requested = gravity;
         else
             requested = gravity + damping + friction + position;
 

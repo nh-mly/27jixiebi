@@ -43,6 +43,8 @@ class GripperTests(unittest.TestCase):
             keyboard.release()
             self.assertEqual(keyboard.action, RELEASE)
         self.assertEqual(out.getvalue().count("GRIPPER 请求"), 4)
+        self.assertIn("打开到 -3.5 rad", out.getvalue())
+        self.assertIn("闭合到 6.5 rad", out.getvalue())
 
     def test_packets_keep_joint_mask_and_support_gripper_only(self):
         for joints, only in (((3,), False), ((), True)):
@@ -116,7 +118,7 @@ class GripperTests(unittest.TestCase):
         factory = Mock(return_value=session)
         self.assertEqual(main(["--preview", "--port", "COM15"], session_factory=factory), 0)
         self.assertEqual(factory.call_args.args[1], ())
-        self.assertEqual(factory.call_args.kwargs, dict(send=False, port="COM15", rate=25.,
+        self.assertEqual(factory.call_args.kwargs, dict(send=False, port="COM15", rate=60.,
                                                         gripper_keyboard=True, gripper_only=True))
         session.start.assert_called_once()
         session.close.assert_called_once()

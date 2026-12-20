@@ -14,22 +14,18 @@ typedef struct
     float target_vel; // 轨迹内部速度状态
     float omega;      // 跟随频率
     float max_vel;    // 参考速度上限
-    float max_acc;    // 参考加速度上限
     float min_pos;    // 软件下限
     float max_pos;    // 软件上限
 } JointFilter_t;
 
 /* 初始化：从给定位置开始保持 */
 void JointFilter_Init(JointFilter_t *filter, float position, float omega,
-                      float max_vel, float max_acc, float min_pos, float max_pos);
+                      float max_vel, float min_pos, float max_pos);
 
 /* 断联重接、非法目标或保护触发时，把起点重新落在当前反馈位置 */
 void JointFilter_ResetToPosition(JointFilter_t *filter, float position);
 
 /* 单步更新，dt 必须与实际控制周期一致（100 Hz 时为 0.01 s） */
 void JointFilter_Update(JointFilter_t *filter, float q_cmd, float dt);
-
-/* 参考位置与反馈位置误差超过 max_error 时返回 0 */
-uint8_t JointFilter_TrackingSafe(const JointFilter_t *filter, float feedback, float max_error);
 
 #endif // JOINT_FILTER_H

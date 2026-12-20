@@ -16,6 +16,10 @@ try {
     if ($LASTEXITCODE) { throw "Gripper host build failed" }
     & .\build\gripper_host.exe
     if ($LASTEXITCODE) { throw "Gripper state check failed" }
+    & $Compiler "-std=c11" "-Wall" "-Wextra" "-Werror" "-Imodules/algorithm/joint_filter" tests/joint_filter_host.c modules/algorithm/joint_filter/joint_filter.c -o build/joint_filter_host.exe -lm
+    if ($LASTEXITCODE) { throw "Joint filter host build failed" }
+    & .\build\joint_filter_host.exe
+    if ($LASTEXITCODE) { throw "Joint filter check failed" }
 } finally {
     $env:PATH = $oldPath
     Pop-Location

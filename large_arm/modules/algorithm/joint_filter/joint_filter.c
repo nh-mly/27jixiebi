@@ -1,5 +1,5 @@
 #include "joint_filter.h"
-#include <math.h>
+#include <stddef.h>
 
 /* 注意参数顺序：limit_num(value, max, min) */
 static float limit_num(float num, float max, float min)
@@ -12,7 +12,7 @@ static float limit_num(float num, float max, float min)
 }
 
 void JointFilter_Init(JointFilter_t *filter, float position, float omega,
-                      float max_vel, float max_acc, float min_pos, float max_pos)
+                      float max_vel, float min_pos, float max_pos)
 {
     if (filter == NULL)
         return;
@@ -21,7 +21,6 @@ void JointFilter_Init(JointFilter_t *filter, float position, float omega,
     filter->target_vel = 0.0f;
     filter->omega = omega;
     filter->max_vel = max_vel;
-    filter->max_acc = max_acc;
     filter->min_pos = min_pos;
     filter->max_pos = max_pos;
 }
@@ -53,7 +52,6 @@ void JointFilter_Update(JointFilter_t *filter, float q_cmd, float dt)
     float acc = filter->omega * filter->omega * error
               - 2.0f * filter->omega * filter->target_vel;
 
-    acc = limit_num(acc, filter->max_acc, -filter->max_acc);
     filter->target_vel += acc * dt;
     filter->target_vel = limit_num(filter->target_vel, filter->max_vel, -filter->max_vel);
 
@@ -70,11 +68,4 @@ void JointFilter_Update(JointFilter_t *filter, float q_cmd, float dt)
     {
         filter->target_pos = next_pos;
     }
-}
-
-uint8_t JointFilter_TrackingSafe(const JointFilter_t *filter, float feedback, float max_error)
-{
-    if (filter == NULL)
-        return 0;
-    return (fabsf(filter->target_pos - feedback) > max_error) ? 0U : 1U;
 }

@@ -6,6 +6,7 @@
 
 | 内容 | 位置 |
 |---|---|
+| 已撤回的启动低速对齐（含对应姿态偏置、软限位检查和完成切换） | [带偏置低速对齐归档](startup_alignment_with_offset_20261220/README.md) |
 | 已替换的夹爪键盘力矩控制（现改为0～2rad位置控制） | [夹爪力矩历史版本](gripper_torque_20261219/README.md) |
 | 已撤回的低速原始角对齐实现、恢复补丁和改动说明 | [低速对齐归档](low_speed_alignment_20261219/README.md) |
 | gRPC、Protobuf 生成代码、UDP | [通信模块](dual_pc_teleop/communication/) |

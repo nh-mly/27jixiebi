@@ -36,6 +36,53 @@ class Stream:
 
 
 class GravityTeleopTests(unittest.TestCase):
+    def test_target_beyond_former_window_is_sent_without_window_warning(self):
+        clock, stream = Clock(), Stream()
+        session = GravityTeleop(JointMap(), (0,), send=True)
+        session.stream = stream
+        actual = FeedbackDecoder().feed(FEEDBACK, 0)[0].feedback.actual_rad
+        with patch.object(time, "monotonic", clock.monotonic), contextlib.redirect_stdout(io.StringIO()) as out:
+            session.update(dict(encoder_rad=[0]*6, ages_s=[.001]*6))
+            session._tick()
+            clock.now = .3
+            session.update(dict(encoder_rad=[1.2, 0, 0, 0, 0, 0], ages_s=[.001]*6))
+            session._tick()
+        target = struct.unpack_from("<6f", stream.writes[-1], 7)
+        self.assertAlmostEqual(target[0], actual[0] + 1.2, places=6)
+        self.assertNotIn("窗口", out.getvalue())
+
+    def test_60hz_schedule_does_not_accumulate_wakeup_delay(self):
+        clock, stream = Clock(), Stream()
+        session = GravityTeleop(JointMap(), (1,), send=True)
+        session.stream = stream
+        with patch.object(time, "monotonic", clock.monotonic), contextlib.redirect_stdout(io.StringIO()):
+            # Simulate 1ms wake-up granularity and continuous fresh feedback.
+            for millisecond in range(1000):
+                clock.now = millisecond / 1000
+                stream.pending.append(FEEDBACK)
+                session.update(dict(encoder_rad=[0]*6, ages_s=[.001]*6))
+                session._tick()
+        self.assertEqual(len(stream.writes), 60)
+        self.assertAlmostEqual(session.next_send, 1.0)
+
+    def test_slow_write_skips_missed_slots_without_catchup_burst(self):
+        clock, stream = Clock(), Stream()
+        session = GravityTeleop(JointMap(), (1,), send=True)
+        session.stream = stream
+        original_write = stream.write
+
+        def slow_write(packet):
+            clock.now += .055
+            return original_write(packet)
+
+        stream.write = slow_write
+        with patch.object(time, "monotonic", clock.monotonic), contextlib.redirect_stdout(io.StringIO()):
+            session.update(dict(encoder_rad=[0]*6, ages_s=[.001]*6))
+            session._tick()
+            self.assertAlmostEqual(session.next_send, 4 / 60)
+            session._tick()
+        self.assertEqual(len(stream.writes), 1)
+
     def test_start_opens_only_dap_and_waits_for_recorded_telemetry(self):
         port = SimpleNamespace(device="COM9", vid=0xFAED, pid=0x4873)
         serial_module, tools_module, ports_module = (ModuleType(name) for name in
@@ -188,10 +235,14 @@ class GravityTeleopTests(unittest.TestCase):
         args = comp.parse_args(["--enable", "--teleop", "--follow-joints", "2,4", "all"])
         self.assertEqual(args.axes, tuple(range(6)))
         self.assertEqual(args.follow_axes, (2, 4))
+        self.assertEqual(args.hz, 100.0)
+        self.assertEqual(args.follow_rate, 60.0)
+        self.assertEqual(comp.parse_args(["--teleop-preview", "--follow-rate", "60"]).follow_rate, 60.0)
         self.assertEqual(comp.parse_args(["--teleop-preview"]).follow_axes, tuple(range(6)))
         for argv in (["--teleop", "--follow-joints", "3"],
                      ["--enable", "--teleop", "all"], ["--status", "--teleop-preview"],
                      ["--zero", "--teleop-preview"], ["--teleop-preview", "--follow-joints", "6"],
-                     ["--teleop-preview", "--follow-rate", "nan"]):
+                     ["--teleop-preview", "--follow-rate", "nan"],
+                     ["--teleop-preview", "--follow-rate", "61"]):
             with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
                 comp.parse_args(argv)

@@ -30,8 +30,6 @@ static uint32_t s_last_cmd_seq;
 static TickType_t s_last_cmd_tick;
 static int s_detect_cnt;
 static uint8_t s_offline_cnt[MANIP_MOTOR_NUM];
-static float s_u7_anchor[MANIP_ARM_JOINT_NUM];
-static uint8_t s_u7_anchor_valid;
 static uint8_t s_u7_active;
 static uint32_t s_u7_axis_mask;
 static uint32_t s_last_u7_cmd_count;
@@ -75,7 +73,7 @@ static void init_filters(void)
             continue;
 
         JointFilter_Init(&s_filters[i], s_motors[i]->measure.position,
-                         p->omega, p->max_vel, p->max_acc,
+                         p->omega, p->max_vel,
                          p->q_min, p->q_max);
         s_target[i] = s_motors[i]->measure.position;
     }
@@ -105,7 +103,6 @@ static void safety_latch(uint32_t fault)
  *  - 电机状态 > 1：过压/欠压/过流/过温/通信丢失，锁存；
  *  - 超速/过温：mode 0/3 下锁存（mode 1/2/4 已有重力控制刹车）；
  *  - mode 3 的重力控制 abort：锁存，避免位置环继续顶。
- * 跟随误差保护的动作不在这里改。
  */
 static void safety_check(uint8_t online)
 {
@@ -239,9 +236,8 @@ static uint8_t load_command(float out[MANIP_ARM_JOINT_NUM])
 }
 
 /* 路线B测试：UART7 收到的 0x0302 指令。button[4] 为允许跟随的 CAN 轴掩码，
- * button[5] 必须为 0xA5；选中轴目标限制在首次有效帧时各自实测位置
- * ±MANIP_U7_FOLLOW_MAX_OFFSET_RAD 内，未选中轴保持当前实测位置。
- * 夹爪按键由 GripperControl 独立处理，不改变六轴跟随窗口。 */
+ * button[5] 必须为 0xA5；选中轴目标按各轴软件限位截断，
+ * 未选中轴保持当前实测位置。夹爪按键由 GripperControl 独立处理。 */
 static void u7_end_follow(void)
 {
     for (uint8_t i = 0U; i < MANIP_ARM_JOINT_NUM; i++)
@@ -251,20 +247,12 @@ static void u7_end_follow(void)
     }
     s_u7_active = 0U;
     s_u7_axis_mask = 0U;
-    s_u7_anchor_valid = 0U;
 }
 
 static uint8_t load_u7_command(uint32_t axis_mask, float out[MANIP_ARM_JOINT_NUM])
 {
     if (axis_mask == 0U || (axis_mask & ~MANIP_U7_ALLOWED_AXIS_MASK) != 0U)
         return 0U;
-
-    if (s_u7_anchor_valid == 0U)
-    {
-        for (uint8_t i = 0U; i < MANIP_ARM_JOINT_NUM; i++)
-            s_u7_anchor[i] = (s_motors[i] != NULL) ? s_motors[i]->measure.position : 0.0f;
-        s_u7_anchor_valid = 1U;
-    }
 
     for (uint8_t i = 0U; i < MANIP_ARM_JOINT_NUM; i++)
     {
@@ -282,16 +270,9 @@ static uint8_t load_u7_command(uint32_t axis_mask, float out[MANIP_ARM_JOINT_NUM
             if ((target < s_motors[i]->range.p_min) || (target > s_motors[i]->range.p_max))
                 return 0U;
 
-            float lo = s_u7_anchor[i] - MANIP_U7_FOLLOW_MAX_OFFSET_RAD;
-            float hi = s_u7_anchor[i] + MANIP_U7_FOLLOW_MAX_OFFSET_RAD;
-            if (s_u7_anchor[i] >= p->q_min && s_u7_anchor[i] <= p->q_max)
-            {
-                if (lo < p->q_min) lo = p->q_min;
-                if (hi > p->q_max) hi = p->q_max;
-            }
-            s_filters[i].min_pos = lo;
-            s_filters[i].max_pos = hi;
-            out[i] = clampf(target, lo, hi);
+            s_filters[i].min_pos = p->q_min;
+            s_filters[i].max_pos = p->q_max;
+            out[i] = clampf(target, p->q_min, p->q_max);
         }
         else
         {
@@ -674,7 +655,7 @@ void ManipulatorTask(void const *argument)
                         buttons[i] = g_u7_cmd_last_button[i];
                     (void)GripperControl_Accept(&s_gripper, buttons, HAL_GetTick());
                     /* mask=0 is a gripper-only frame. Do not touch joint targets,
-                     * filter anchors or the joint-command timeout. */
+                     * joint filters or the joint-command timeout. */
                     if (axis_mask != 0U)
                     {
                         s_auto_zero_active = 0U;
@@ -735,8 +716,6 @@ void ManipulatorTask(void const *argument)
 
             if (s_command_active != 0U)
             {
-                uint8_t tracking_safe = 1U;
-
                 for (uint8_t i = 0U; i < MANIP_ARM_JOINT_NUM; i++)
                 {
                     const ManipJointParam_t *p = &kManipJointParams[i];
@@ -747,22 +726,6 @@ void ManipulatorTask(void const *argument)
                         continue;
 
                     JointFilter_Update(&s_filters[i], s_target[i], MANIP_FILTER_DT_S);
-
-                    if (MANIP_TRACKING_PROT &&
-                        (JointFilter_TrackingSafe(&s_filters[i],
-                                                  s_motors[i]->measure.position,
-                                                  p->track_err) == 0U))
-                    {
-                        tracking_safe = 0U;
-                    }
-                }
-
-                if (tracking_safe == 0U)
-                {
-                    s_command_active = 0U;
-                    s_auto_zero_active = 0U;
-                    u7_end_follow();
-                    reset_filters_to_feedback();
                 }
             }
         }

@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "description": "启动低速对齐专用：target=sign*small_raw+zero。保留原映射方向，用用户确认对应的2026-12-19日志姿态计算零偏；不修改重力补偿标定。",
+  "source_pose": {
+    "small_arm_rad": [0.3099, -1.8393, -3.1554, -3.0383, 0.0646, 4.2335],
+    "big_arm_rad": [-1.3998, -1.6180, -1.1633, -2.7502, 0.1692, -1.9377],
+    "corresponding_pose_confirmed": true,
+    "direction_motion_verified": false,
+    "note": "用户确认对应姿态；方向沿用原配置，单姿态不能验证方向。CAN1/CAN5大臂记录在当前软限位外，不能直接执行全轴对齐。CAN5约一整圈差，未自动进行2pi折返。"
+  },
+  "sign": {"joint1": 1, "joint2": 1, "joint3": -1, "joint4": 1, "joint5": -1, "joint6": 1},
+  "zero": {"joint1": -1.7097, "joint2": 0.2213, "joint3": -4.3187, "joint4": 0.2881, "joint5": 0.2338, "joint6": -6.1712}
+}

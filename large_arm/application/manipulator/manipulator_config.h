@@ -21,17 +21,14 @@
 #define MANIP_AUTO_ZERO            0
 #define MANIP_AUTO_ZERO_TOL        0.01f
 
-/* 跟随误差保护：参考位置与反馈位置差超限时停止追新目标 */
-#define MANIP_TRACKING_PROT        1
-
-/* 夹爪 MIT 位置环；按实机负方向打开，O=0rad，C=2rad。 */
-#define MANIP_GRIPPER_MIN_RAD      0.0f
-#define MANIP_GRIPPER_MAX_RAD      2.0f
+/* 夹爪 MIT 位置环；O=-3.5rad打开，C=6.5rad闭合。 */
+#define MANIP_GRIPPER_MIN_RAD      (-3.5f)
+#define MANIP_GRIPPER_MAX_RAD      10.0f
 #define MANIP_GRIPPER_OPEN_RAD     MANIP_GRIPPER_MIN_RAD
 #define MANIP_GRIPPER_CLOSE_RAD    MANIP_GRIPPER_MAX_RAD
 #define MANIP_GRIPPER_KP           5.0f
 #define MANIP_GRIPPER_KD           0.2f
-#define MANIP_GRIPPER_SPEED_RAD_S  0.3f
+#define MANIP_GRIPPER_SPEED_RAD_S  5.0f
 
 /* UART7 位置夹爪：沿用 0x0302，button[1]=0xA7，button[0]=0保持/1开/2合/3释放。
  * 六轴 mask 可以为 0（仅夹爪）；超时沿用 MANIP_CMD_TIMEOUT_MS。 */
@@ -48,7 +45,6 @@
 #define MANIP_U7_MASK_BUTTON_INDEX     4U
 #define MANIP_U7_MAGIC_BUTTON_INDEX    5U
 #define MANIP_U7_MAGIC_BUTTON_VALUE    0xA5U
-#define MANIP_U7_FOLLOW_MAX_OFFSET_RAD 0.80f
 
 /* 重力控制模式：0=纯 MIT 位置；3=POSITION+FF（位置控制 + 重力前馈） */
 #define MANIP_GRAVITY_MODE             3U

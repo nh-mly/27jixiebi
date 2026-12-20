@@ -21,13 +21,13 @@ static void near(float value, float expected)
 }
 static void move_to(GripperControl_t *control, uint8_t action, float goal, float actual)
 {
-    for (unsigned i = 0; i < 1000; ++i)
+    for (unsigned i = 0; i < 4000; ++i)
     {
         now_ms += 10;
         if (i % 4 == 0) send(control, action);
         tick(control, actual, 1);
         assert(fabsf(position - actual) <= MANIP_GRIPPER_SPEED_RAD_S * .01f + .000001f);
-        assert(position >= 0 && position <= 2);
+        assert(position >= MANIP_GRIPPER_MIN_RAD && position <= MANIP_GRIPPER_MAX_RAD);
         near(kp, MANIP_GRIPPER_KP);
         actual = position;
         if (position == goal) return;
@@ -44,8 +44,30 @@ int main(void)
     tick(&control, .8f, 1);
     near(position, .8f); /* no startup move to either endpoint */
     near(kp, MANIP_GRIPPER_KP);
-    move_to(&control, GRIPPER_OPEN, 0, .8f);
-    move_to(&control, GRIPPER_CLOSE, 2, 0);
+    near(MANIP_GRIPPER_OPEN_RAD, -3.5f);
+    near(MANIP_GRIPPER_CLOSE_RAD, 6.5f);
+    move_to(&control, GRIPPER_OPEN, -3.5f, .8f);
+    move_to(&control, GRIPPER_CLOSE, 6.5f, -3.5f);
+    move_to(&control, GRIPPER_OPEN, -3.5f, 6.5f);
+
+    GripperControl_t negative_hold = {0};
+    now_ms += 10; send(&negative_hold, GRIPPER_HOLD);
+    tick(&negative_hold, -2.5f, 1);
+    near(position, -2.5f);
+    now_ms += 10; tick(&negative_hold, -2.0f, 1);
+    near(position, -2.5f);
+
+    GripperControl_t startup = {0};
+    tick(&startup, 5.0f, 1);
+    near(position, 5.0f); /* valid position above the old 2rad endpoint */
+    GripperControl_t outside = {0};
+    tick(&outside, -4.0f, 1);
+    near(outside.target_rad, -3.5f);
+    near(position, -4.0f + MANIP_GRIPPER_SPEED_RAD_S * .01f);
+    GripperControl_Stop(&outside);
+    tick(&outside, 7.0f, 1);
+    near(outside.target_rad, 6.5f);
+    near(position, 7.0f - MANIP_GRIPPER_SPEED_RAD_S * .01f);
 
     now_ms += 10; send(&control, GRIPPER_HOLD);
     tick(&control, 1.2f, 1);
@@ -83,6 +105,6 @@ int main(void)
     assert(!control.active); near(position, .68f);
     tick(&control, NAN, 1); near(kp, 0); near(kd, 0);
 
-    puts("PASS position gripper: 0/2 endpoints, rate, startup, hold capture, timeout, release and faults");
+    puts("PASS position gripper: -3.5/6.5 endpoints, full travel, rate, startup, hold capture, timeout, release and faults");
     return 0;
 }

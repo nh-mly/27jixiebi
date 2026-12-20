@@ -4,6 +4,7 @@ Only this worker owns the DAP stream. It never opens or commands the small-arm
 bus. Feedback timeouts and command framing match teleop_master.
 """
 import json
+import math
 import sys
 import threading
 import time
@@ -11,12 +12,12 @@ import time
 from communication.daplink_serial import HorcoStream, frame_0302, select_port
 from communication.protocol import FeedbackDecoder
 from communication.gripper import GripperKeyboard, RELEASE, buttons as gripper_buttons
-from communication.teleop_master import (FOLLOW_WINDOW_RAD, MAGIC_BUTTON, MAX_BIG_AGE,
+from communication.teleop_master import (MAGIC_BUTTON, MAX_BIG_AGE,
                                          MAX_SMALL_AGE, ROOT, pump_big)
 
 
 class GravityTeleop:
-    def __init__(self, mapping, joints, *, send=False, port=None, rate=25.0,
+    def __init__(self, mapping, joints, *, send=False, port=None, rate=60.0,
                  gripper_keyboard=False, gripper_only=False,
                  stream_factory=None):
         self.mapping, self.joints = mapping, tuple(joints)
@@ -56,9 +57,9 @@ class GravityTeleop:
         print(f"TELEOP {'SEND' if self.send else 'PREVIEW'}: {port} | "
               f"CAN={self.joints} rate={self.rate:g}Hz | relative | {self.mapping.describe()}\n"
               + ("仅控制夹爪，不读取小臂 CAN。" if self.gripper_only else
-                 "等待小臂升力完成后记录两臂起点；大臂沿用固件窗口及现有保护。"), flush=True)
+                 "等待小臂升力完成后记录两臂起点；大臂沿用关节软限位及现有保护。"), flush=True)
         if self.keyboard is not None:
-            print("GRIPPER 位置控制：O 打开到0rad、C 闭合到2rad、空格保持当前位置、Ctrl+C 释放后退出。\n"
+            print("GRIPPER 位置控制：O 打开到-3.5rad、C 闭合到6.5rad、空格保持当前位置、Ctrl+C 释放后退出。\n"
                   "GRIPPER 请求：保持当前位置" + ("（预览，不发送）" if not self.send else ""), flush=True)
         self.thread = threading.Thread(target=self._run, name="gravity-teleop", daemon=True)
         self.thread.start()
@@ -118,12 +119,16 @@ class GravityTeleop:
             for joint in self.joints:
                 target[joint] = mapped[joint]
             self._write(target, self.mask, self.keyboard.action if self.keyboard is not None else None)
-            self.next_send = now + 1.0 / self.rate
+            # Keep the original schedule despite wake-up jitter. Skip missed
+            # slots after a slow write instead of sending a catch-up burst.
+            period = 1.0 / self.rate
+            self.next_send = (self.next_send or now) + period
+            finished = time.monotonic()
+            if self.next_send <= finished:
+                self.next_send += (math.floor((finished - self.next_send) / period) + 1) * period
         if not self.gripper_only and now >= self.next_print:
             print("TELEOP: " + " | ".join(
                 f"CAN{i} 小臂={small[i]:+.4f} 目标={mapped[i]:+.4f} 大臂={actual[i]:+.4f}"
-                + (" [超过±0.40窗口，固件限幅]"
-                   if abs(mapped[i]-self.big_start[i]) > FOLLOW_WINDOW_RAD else "")
                 for i in self.joints), flush=True)
             self.next_print = now + .25
 
@@ -131,7 +136,10 @@ class GravityTeleop:
         try:
             while not self._stop.is_set():
                 self._tick()
-                self._stop.wait(.002)
+                delay = .002
+                if self.send and self.next_send:
+                    delay = max(0.0, min(delay, self.next_send - time.monotonic()))
+                self._stop.wait(delay)
         except Exception as exc:
             self.failure = str(exc)
             status = "夹爪控制已停止。" if self.gripper_only else "小臂补偿继续，Ctrl+C 退出。"

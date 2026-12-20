@@ -27,7 +27,6 @@ MAGIC_BUTTON = 0xA5
 MAX_SMALL_AGE = 0.20
 MAX_BIG_AGE = 0.50
 SAFE_WINDOW_RAD = 0.20
-FOLLOW_WINDOW_RAD = 0.40  # Current firmware window; start-error check stays unchanged.
 
 
 def parse_joints(text):
@@ -110,7 +109,7 @@ def main(argv=None):
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG, help="small-arm motors.json")
     parser.add_argument("--port", default=defaults["port"], help="default: the only Horco CDC port")
     parser.add_argument("--duration", type=float, default=0.0, help="seconds, 0 = until Ctrl+C")
-    parser.add_argument("--rate", type=float, default=30.0, help="loop/send rate Hz, 10..30")
+    parser.add_argument("--rate", type=float, default=60.0, help="loop/send rate Hz, 10..60 (default 60)")
     parser.add_argument("--max-start-error", type=float, default=0.05,
                         help="send requires mapped target near current big-arm angle (rad), default 0.05")
     parser.add_argument("--relative", action="store_true",
@@ -118,8 +117,8 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if not math.isfinite(args.duration) or args.duration < 0:
         parser.error("--duration must be finite and >= 0")
-    if not 10 <= args.rate <= 30:
-        parser.error("--rate must be 10..30 Hz")
+    if not 10 <= args.rate <= 60:
+        parser.error("--rate must be 10..60 Hz")
     if not 0 < args.max_start_error <= SAFE_WINDOW_RAD:
         parser.error("--max-start-error must be >0 and <=0.20 rad")
     try:
@@ -136,7 +135,7 @@ def main(argv=None):
     if args.send:
         print(f"SEND mode: joints={joints} mask=0x{mask:02X} "
               f"max_start_error={args.max_start_error:g}rad relative={int(args.relative)} "
-              "（big arm 固件仍限制在初始位置 ±0.40 rad）", flush=True)
+              "（big arm 固件按各轴位置软限位截断目标）", flush=True)
     else:
         print(f"PREVIEW mode: 只读，不发送任何 0x0302；显示 joints={joints} relative={int(args.relative)}", flush=True)
 
@@ -214,7 +213,6 @@ def main(argv=None):
         next_print = t0
         seq = 0
         sent = 0
-        warning_axes = set()
         while not args.duration or time.monotonic() - t0 < args.duration:
             now = time.monotonic()
             new_big, when = pump_big(stream, decoder)
@@ -237,22 +235,19 @@ def main(argv=None):
                 if stream.write(packet) != len(packet):
                     raise OSError("0x0302 帧写入不完整")
                 sent += 1
-                next_send += 1.0 / args.rate
-                if next_send < now:
-                    next_send = now + 1.0 / args.rate
+                period = 1.0 / args.rate
+                next_send += period
+                finished = time.monotonic()
+                if next_send <= finished:
+                    next_send += (math.floor((finished - next_send) / period) + 1) * period
 
             if now >= next_print:
                 parts = []
                 for joint in joints:
                     tgt = mapped[joint]
                     act = big_actual[joint]
-                    flag = ""
-                    if abs(tgt - big_initial[joint]) > FOLLOW_WINDOW_RAD:
-                        flag = " [超出±0.40窗口,固件将截断]"
-                        if joint not in warning_axes:
-                            warning_axes.add(joint)
                     parts.append(f"CAN{joint}/J{joint + 1} 小臂={small[joint]:+.4f} 目标={tgt:+.4f} "
-                                 f"大臂={act:+.4f} 差={tgt - act:+.4f}{flag}")
+                                 f"大臂={act:+.4f} 差={tgt - act:+.4f}")
                 print(f"[{now - t0:5.2f}s] " + " | ".join(parts), flush=True)
                 next_print = now + 0.25
             time.sleep(max(0.0, min(0.002, next_send - time.monotonic())))

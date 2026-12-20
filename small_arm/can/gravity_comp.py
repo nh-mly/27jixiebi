@@ -52,7 +52,7 @@ def parse_args(argv=None):
     p.add_argument("--duration", type=nonnegative, default=3.0,
                    help="seconds after arming; default 3, 0 = until Ctrl+C; no maximum")
     p.add_argument("--ramp", type=positive, default=1.0, help="seconds for startup/shutdown ramp")
-    p.add_argument("--hz", type=positive, default=50.0)
+    p.add_argument("--hz", type=positive, default=100.0, help="small-arm control/sample rate Hz, 10..100 (default 100)")
     p.add_argument("--speed-limit", type=positive, help="overspeed trigger in rad/s (except small-arm free mode)")
     p.add_argument("--brake-kd", type=positive,
                    help="braking Kd, maximum 5 (except small-arm free mode)")
@@ -80,9 +80,9 @@ def parse_args(argv=None):
     follow.add_argument("--teleop-preview", action="store_true", help="show relative targets without sending 0x0302")
     p.add_argument("--follow-joints", help="big-arm CAN axes, e.g. 3 or 0,1,2,3,4,5; preview defaults to all")
     p.add_argument("--follow-port", help="wireless DAP port; auto-detect by default")
-    p.add_argument("--follow-rate", type=positive, default=25.0, help="DAP send rate Hz, 10..30 (default 25)")
+    p.add_argument("--follow-rate", type=positive, default=60.0, help="DAP send rate Hz, 10..60 (default 60)")
     p.add_argument("--follow-mapping", type=Path, default=DEFAULT_MAPPING, help="relative mode uses mapping signs")
-    p.add_argument("--gripper-keyboard", action="store_true", help="UART7 position gripper: O=0rad, C=2rad, Space hold")
+    p.add_argument("--gripper-keyboard", action="store_true", help="UART7 position gripper: O=-3.5rad, C=6.5rad, Space hold")
     p.add_argument("joints", nargs="*", help="select joints, e.g. j1 j2, or all for all six small-arm joints")
     args = p.parse_args(argv)
     args.small_arm_free = args.mode == "free"
@@ -111,8 +111,8 @@ def parse_args(argv=None):
                 raise ValueError("--teleop requires --enable for small-arm gravity compensation")
             if args.teleop and not args.follow_joints:
                 raise ValueError("--teleop requires --follow-joints, e.g. --follow-joints 3")
-            if not 10 <= args.follow_rate <= 30:
-                raise ValueError("--follow-rate must be 10..30 Hz")
+            if not 10 <= args.follow_rate <= 60:
+                raise ValueError("--follow-rate must be 10..60 Hz")
         elif args.follow_joints or args.follow_port or args.gripper_keyboard:
             raise ValueError("--follow-joints/--follow-port/--gripper-keyboard require --teleop or --teleop-preview")
         args.axes = parse_output_joints(args.joints)
