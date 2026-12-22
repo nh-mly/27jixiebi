@@ -60,6 +60,9 @@ class DirectPCTests(unittest.TestCase):
         self.assertEqual([m.can_id for m in motors], list(range(7)))
         self.assertEqual([m.feedback_id for m in motors], list(range(16, 23)))
         self.assertEqual([m.model for m in motors], ["8009", "10010", "10010", "4340P", "4340P", "4310", "4310"])
+        self.assertEqual(motors[1].sdk_model, "10010L")
+        self.assertEqual(motors[1].mapping_limits, (12.5, 25.0, 200.0))
+        self.assertEqual(motors[2].mapping_limits, (12.5, 20.0, 200.0))
         with contextlib.redirect_stdout(io.StringIO()):
             a = app.parse_args(["--scale-j1", ".5", "--damping", ".2", "j1"])
             _, calibration, _, _, configs, policy, signs = app.setup(a)

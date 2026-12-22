@@ -11,6 +11,7 @@
     {
       "joint": "J1",
       "model": "10010",
+      "mit_profile": "10010L",
       "can_id": "0x1",
       "feedback_id": "0x11"
     },
