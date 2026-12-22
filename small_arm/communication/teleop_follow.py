@@ -69,7 +69,7 @@ def main(argv=None):
         return 2
 
     baud = int(defaults["baud"])
-    labels = ",".join(f"CAN{j}(打印J{j + 1})" for j in joints)
+    labels = ",".join(f"CAN{j}/J{j}" for j in joints)
     print(f"{port} {baud} 8N1 | {labels} 跟随 mask=0x{mask:02X} amplitude={args.amplitude:g}rad "
           f"freq={args.freq:g}Hz rate={args.rate:g}Hz duration={args.duration:g}s", flush=True)
     decoder = FeedbackDecoder()
@@ -94,7 +94,7 @@ def main(argv=None):
             if latest.valid_mask != 0x3F:
                 raise OSError(f"遥测 valid_mask=0x{latest.valid_mask:02X}，六轴未全部有效，未发送 0x0302 帧。")
             start = tuple(latest.feedback.actual_rad)
-            print("START " + " ".join(f"CAN{i}/J{i + 1}={start[i]:+.4f}rad" for i in range(6)), flush=True)
+            print("START " + " ".join(f"CAN{i}/J{i}={start[i]:+.4f}rad" for i in range(6)), flush=True)
             print("仅选中轴在各自初始位置 ±%.3f rad 内做小幅正弦跟随；其他轴由固件保持在当前实测位置。"
                   % args.amplitude, flush=True)
 
@@ -133,7 +133,7 @@ def main(argv=None):
                     for joint in joints:
                         target = targets[joint]
                         actual = latest.feedback.actual_rad[joint]
-                        parts.append(f"CAN{joint}/J{joint + 1} tgt={target:+.4f} act={actual:+.4f} "
+                        parts.append(f"CAN{joint}/J{joint} tgt={target:+.4f} act={actual:+.4f} "
                                      f"err={actual - target:+.4f}")
                     print(f"[{elapsed:5.2f}s] " + " | ".join(parts) + f" | valid=0x{latest.valid_mask:02X}",
                           flush=True)

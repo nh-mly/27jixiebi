@@ -129,7 +129,7 @@ class GravityTeleopTests(unittest.TestCase):
         for i in range(6):
             expected = actual[i] + (-.10 if i == 2 else .05 if i == 4 else 0)
             self.assertAlmostEqual(values[i], expected, places=6)
-        self.assertEqual(values[6:], (0, 0, 0, 0, 0x14, 0xA5))
+        self.assertEqual(values[6:], (0, 0, 0xB2, 0, 0x14, 0xA5))
         self.assertEqual(packet[4], crc8(packet[:4]))
         self.assertEqual(int.from_bytes(packet[-2:], "little"), crc16(packet[:-2]))
         self.assertEqual(len(packet), 39)

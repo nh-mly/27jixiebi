@@ -1,7 +1,11 @@
-param([string]$ToolBin = $env:ARM_GCC_BIN, [string]$Make = "mingw32-make.exe")
+param(
+    [string]$ToolBin = $env:ARM_GCC_BIN,
+    [string]$Make = "mingw32-make.exe",
+    [switch]$CheckOnly
+)
 $ErrorActionPreference = "Stop"
-$fallbackToolBin = 'D:\gw\xpack-arm-none-eabi-gcc-14.2.1-1.1\bin'
-$fallbackMake = 'D:\gw\x86_64-16.1.0-release-mcf-seh-ucrt-rt_v14-rev0\mingw64\bin\mingw32-make.exe'
+$fallbackToolBin = 'D:\tools\arm-gnu-14.2\bin'
+$fallbackMake = 'C:\msys64\ucrt64\bin\mingw32-make.exe'
 if (!$ToolBin -or !(Test-Path (Join-Path $ToolBin 'arm-none-eabi-gcc.exe'))) {
     $gcc = Get-Command arm-none-eabi-gcc.exe -ErrorAction SilentlyContinue
     if ($gcc) { $ToolBin = Split-Path $gcc.Source }
@@ -12,6 +16,16 @@ if (!$ToolBin -or !(Test-Path (Join-Path $ToolBin 'arm-none-eabi-gcc.exe'))) {
 }
 if (!(Get-Command $Make -ErrorAction SilentlyContinue) -and (Test-Path $fallbackMake)) {
     $Make = $fallbackMake
+}
+$makeCommand = Get-Command $Make -CommandType Application -ErrorAction Stop
+$Make = $makeCommand.Source
+if ($CheckOnly) {
+    & (Join-Path $ToolBin 'arm-none-eabi-gcc.exe') --version
+    if ($LASTEXITCODE) { throw "ARM GCC check failed." }
+    & $Make --version
+    if ($LASTEXITCODE) { throw "Make check failed." }
+    Write-Output "Build tools OK. No firmware was compiled or flashed."
+    return
 }
 $oldPath, $oldTmp, $oldTemp, $oldDir = $env:PATH, $env:TMP, $env:TEMP, $env:TMPDIR
 Push-Location $PSScriptRoot

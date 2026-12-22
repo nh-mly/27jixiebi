@@ -13,7 +13,7 @@
  *   - config/gravity_tuning.json          逐轴 gain / direction / limit / damping / friction / hold
  *   - config/gravity_trial.json           速度 / 温度 / 刹车阈值
  *
- * 关节顺序与固件 J1..J6 一一对应（下标 0..5）。J7 夹爪不参与，
+ * 关节顺序为 J0..J5（下标 0..5）。J6 夹爪开合不参与，
  * URDF 的 link6 已包含夹爪质量。
  */
 
@@ -23,22 +23,22 @@
  * 0 = OFF：正常 MIT 位置控制，不加重力
  * 1 = FREE：Kp=Kd=0，t_ff = 重力 + 软件阻尼 + 摩擦，按 mask 输出
  * 2 = LOCK：Kp=Kd=0，t_ff = 重力 + hold PD + 阻尼，摩擦关闭
- * 3 = POSITION+FF：正常位置控制 + 重力前馈（不加阻尼/摩擦）
+ * 3 = POSITION+FF：正常位置控制 + 重力与摩擦前馈（不加软件阻尼）
  * 4 = HOLD：移动时 kp=0、native Kd=free damping；停下后捕获新姿态，
  *            native Kp=hold_kp、Kd=hold_kd，抱住新位置（随动随停）
  */
-extern volatile uint8_t  g_gravity_mode;      /* 0..3，默认 0 */
+extern volatile uint8_t  g_gravity_mode;      /* 0..4，启动值由MANIP_GRAVITY_MODE设置 */
 extern volatile uint8_t  g_gravity_active;    /* 1=当前应发软件力矩（含 ramp-down） */
-extern volatile uint32_t g_gravity_mask;      /* bit0=J1 ... bit5=J6，默认 0 */
+extern volatile uint32_t g_gravity_mask;      /* bit0=J0 ... bit5=J5，默认0x3F */
 extern volatile uint8_t  g_gravity_reset;     /* 写 1 清 abort/fault/ramp */
 extern volatile uint8_t  g_gravity_abort;     /* 1=已中止，输出刹车/零力矩 */
 extern volatile uint8_t  g_gravity_fault;     /* 1 参数/数值,2 编码器,3 hold误差,
                                                  4 超速,5 温度,6 反馈,7 loop,8 刹车 */
 /* ---- 重力项 ---- */
-extern volatile float g_gravity_gain;                    /* 全局倍率，默认 0.1 */
+extern volatile float g_gravity_gain;                    /* 全局倍率，默认1.0 */
 extern volatile float g_gravity_scale[GRAVITY_DOF];      /* 逐轴重力倍率 */
 extern volatile int8_t g_gravity_dir[GRAVITY_DOF];       /* 逐轴重力方向 */
-extern volatile float g_gravity_limit[GRAVITY_DOF];      /* 逐轴总力矩上限 N.m */
+extern volatile float g_gravity_limit[GRAVITY_DOF];      /* 空载逐轴软件/前馈限幅N.m，不含原生位置环 */
 /* ---- 软件阻尼 / 摩擦（free 模式） ---- */
 extern volatile float g_gravity_damping[GRAVITY_DOF];
 extern volatile float g_gravity_friction_c[GRAVITY_DOF];

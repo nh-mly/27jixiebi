@@ -11,6 +11,7 @@ import time
 
 from communication.daplink_serial import HorcoStream, frame_0302, select_port
 from communication.protocol import FeedbackDecoder
+from communication.payload import PayloadClient, PROFILES
 from communication.gripper import GripperKeyboard, RELEASE, buttons as gripper_buttons
 from communication.teleop_master import (MAGIC_BUTTON, MAX_BIG_AGE,
                                          MAX_SMALL_AGE, ROOT, pump_big)
@@ -19,10 +20,14 @@ from communication.teleop_master import (MAGIC_BUTTON, MAX_BIG_AGE,
 class GravityTeleop:
     def __init__(self, mapping, joints, *, send=False, port=None, rate=60.0,
                  gripper_keyboard=False, gripper_only=False,
-                 stream_factory=None):
+                 stream_factory=None, payload="empty"):
         self.mapping, self.joints = mapping, tuple(joints)
         self.send, self.port, self.rate = send, port, rate
         self.stream_factory = stream_factory or HorcoStream
+        if payload not in PROFILES:
+            raise ValueError("payload must be empty or 2kg")
+        self.payload = payload
+        self.boot_id = None
         self.gripper_keyboard, self.gripper_only = gripper_keyboard, gripper_only
         if gripper_only and (not gripper_keyboard or joints):
             raise ValueError("gripper-only mode requires keyboard and no arm axes")
@@ -54,6 +59,12 @@ class GravityTeleop:
                 break
             time.sleep(.005)
         self._check_big(time.monotonic())
+        if self.send and self.joints:
+            PayloadClient(self.stream, self.payload, self._receive_data).select()
+            print(f"PAYLOAD 已确认：{self.payload}", flush=True)
+        elif not self.gripper_only:
+            print(f"PAYLOAD 预览选择：{self.payload}（不写入大臂）", flush=True)
+        self.boot_id = self.latest_big.boot_id
         print(f"TELEOP {'SEND' if self.send else 'PREVIEW'}: {port} | "
               f"CAN={self.joints} rate={self.rate:g}Hz | relative | {self.mapping.describe()}\n"
               + ("仅控制夹爪，不读取小臂 CAN。" if self.gripper_only else
@@ -76,7 +87,14 @@ class GravityTeleop:
         if latest is not None:
             self.latest_big, self.big_time = latest, when
 
+    def _receive_data(self, data):
+        now = time.monotonic()
+        for message in self.decoder.feed(data, now):
+            self.latest_big, self.big_time = message, now
+
     def _check_big(self, now):
+        if self.boot_id is not None and self.latest_big is not None and self.latest_big.boot_id != self.boot_id:
+            raise OSError("大臂已重启，负载选择需重新确认，已停止跟随")
         if self.latest_big is None or now - self.big_time > MAX_BIG_AGE:
             raise OSError("大臂遥测中断超过 0.5 秒，已停止发送")
         if self.latest_big.valid_mask != 0x3F:
@@ -88,6 +106,8 @@ class GravityTeleop:
         self.sequence = (self.sequence + 1) & 0xFF
         buttons = ((0, 0, 0, 0, mask, MAGIC_BUTTON) if action is None
                    else gripper_buttons(action, mask))
+        if mask:
+            buttons = (*buttons[:2], 0xB2, PROFILES[self.payload], *buttons[4:])
         packet = frame_0302(self.sequence, target, buttons)
         if self.stream.write(packet) != len(packet):
             raise OSError("0x0302 帧写入不完整")

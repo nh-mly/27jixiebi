@@ -1,0 +1,286 @@
+{
+  "legacy_reference": "legacy/dual_pc_teleop/can/gravity_comp.py and config/gravity_trial.json",
+  "current_reference": "large_arm modules/gravity, manipulator_params.h; small_arm tested control/hardware modules",
+  "copied_files": [
+    {
+      "source": "small_arm\\control\\__init__.py",
+      "target": "control\\__init__.py",
+      "sha256": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6"
+    },
+    {
+      "source": "small_arm\\control\\control_loop.py",
+      "target": "control\\control_loop.py",
+      "sha256": "427ff12dc0a30d61af35b897342667f0998dd4b926ff2856408cb4933fdf5a74"
+    },
+    {
+      "source": "small_arm\\control\\gravity_controller.py",
+      "target": "control\\gravity_controller.py",
+      "sha256": "2f290cd509c3a7878ec19dd488715006511686dbf973d7a84e7d8ccd108f9157"
+    },
+    {
+      "source": "small_arm\\control\\telemetry.py",
+      "target": "control\\telemetry.py",
+      "sha256": "c937c53c74fdeb5493e7fdf428382f2cc65bf937e2185be99afa6abfa92370c2"
+    },
+    {
+      "source": "small_arm\\hardware\\__init__.py",
+      "target": "hardware\\__init__.py",
+      "sha256": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6"
+    },
+    {
+      "source": "small_arm\\hardware\\feedback.py",
+      "target": "hardware\\feedback.py",
+      "sha256": "2981cba234a1f78a65fb5bbe2872a8362939d7de7e2264eb26cc160109655eb9"
+    },
+    {
+      "source": "small_arm\\hardware\\motor_config.py",
+      "target": "hardware\\motor_config.py",
+      "sha256": "c33bca0cbc27dbd0cb2cd02a528ca7568d7bdb9a2cfb5601b41401f0d303dab9"
+    },
+    {
+      "source": "small_arm\\hardware\\motor_reader.py",
+      "target": "hardware\\motor_reader.py",
+      "sha256": "b56e3fb42fb6d0bc324bcdd6347f038435e6b682d41520aea610eecba7afb5bb"
+    },
+    {
+      "source": "small_arm\\hardware\\motor_manager.py",
+      "target": "hardware\\motor_manager.py",
+      "sha256": "eb929221d188c8b34241fabd845f88de2783af2b5209b8305f0ed8bac9da51c1"
+    },
+    {
+      "source": "small_arm\\hardware\\sdk_runtime.py",
+      "target": "hardware\\sdk_runtime.py",
+      "sha256": "a4b48b418bb910492a984ce3b230e685ced7f98e2ce118f14b7aa0b0bd115f4c"
+    },
+    {
+      "source": "small_arm\\dynamics\\__init__.py",
+      "target": "dynamics\\__init__.py",
+      "sha256": "7eb70257593da06f682a3ddda54a9d260d4fc514f645237f5ca74b08f8da61a6"
+    },
+    {
+      "source": "small_arm\\dynamics\\urdf_gravity.py",
+      "target": "dynamics\\urdf_gravity.py",
+      "sha256": "9f9878e74aa8a60b449ff6e5c3028a45937bc6b8cd12525b9d6277ed413da79f"
+    },
+    {
+      "source": "small_arm\\hardware\\lib\\dm_device.dll",
+      "target": "hardware\\lib\\dm_device.dll",
+      "sha256": "dec6d79f25aee0422aa1908ad6cc68161e14408726265da8adbfffdc74645176"
+    },
+    {
+      "source": "small_arm\\hardware\\lib\\libdm_device.so",
+      "target": "hardware\\lib\\libdm_device.so",
+      "sha256": "bec4ca4421f5366c90fa11cc34f2f683ed71a6372e15c265e7e4b17e720607dd"
+    },
+    {
+      "source": "small_arm\\hardware\\lib\\libusb-1.0.dll",
+      "target": "hardware\\lib\\libusb-1.0.dll",
+      "sha256": "d4e5db4fad8bef7201dc5a4a71ca997e6dccc9da25e8a988d4be63b13a02208d"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan\\dmcan_context.py",
+      "target": "vendor\\dmcan\\dmcan_context.py",
+      "sha256": "befbf2a612ff11a548cff1105efdcd8d61efcfac3d29d19562c9a8503b16e493"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan\\dmcan_def.py",
+      "target": "vendor\\dmcan\\dmcan_def.py",
+      "sha256": "e7bdf80a0dac259b4196f3ffa6fcdd99d0fde0425ce28976d8d526e2fe4694d5"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan\\dmcan_device.py",
+      "target": "vendor\\dmcan\\dmcan_device.py",
+      "sha256": "b5f0e187c96137300dfeacdec3eec1bdd49a295bdb22880b828c509313f15ab5"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan\\__init__.py",
+      "target": "vendor\\dmcan\\__init__.py",
+      "sha256": "7f44e96b833f46aa8ea234296f8935cf6a2d2c482e3363439c1484f8847b431b"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan_sdk-2.1.1.dist-info\\INSTALLER",
+      "target": "vendor\\dmcan_sdk-2.1.1.dist-info\\INSTALLER",
+      "sha256": "0b77bdb04e0461147a7c783c200bc11a6591886e59e2509f5d7f6cb7179d01ab"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan_sdk-2.1.1.dist-info\\METADATA",
+      "target": "vendor\\dmcan_sdk-2.1.1.dist-info\\METADATA",
+      "sha256": "3dc8cc570edb13a30f82dcf47d9d5c0df5d10535d4b70b61d50ff3fbcdced250"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan_sdk-2.1.1.dist-info\\RECORD",
+      "target": "vendor\\dmcan_sdk-2.1.1.dist-info\\RECORD",
+      "sha256": "fcf90dc8cb2342d778ccc4c8f7e0690ebdc4f76fccf0fff2c820cb3103f0cb4c"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan_sdk-2.1.1.dist-info\\REQUESTED",
+      "target": "vendor\\dmcan_sdk-2.1.1.dist-info\\REQUESTED",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan_sdk-2.1.1.dist-info\\top_level.txt",
+      "target": "vendor\\dmcan_sdk-2.1.1.dist-info\\top_level.txt",
+      "sha256": "d39f8adfaaf07830a9f91e9cfc6402d0f223a0063599bdb1b24e4d8405d41d59"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan_sdk-2.1.1.dist-info\\WHEEL",
+      "target": "vendor\\dmcan_sdk-2.1.1.dist-info\\WHEEL",
+      "sha256": "d2c26fb6d277470b17c6f7774b76ff6ff8b07a2c3ea6a4f4e0e558ea636e8f19"
+    },
+    {
+      "source": "small_arm\\vendor\\dmcan_sdk-2.1.1.dist-info\\licenses\\LICENSE",
+      "target": "vendor\\dmcan_sdk-2.1.1.dist-info\\licenses\\LICENSE",
+      "sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\abi.py",
+      "target": "vendor\\motorbridge\\abi.py",
+      "sha256": "898adebbc19200a3d59d24d2e3e556d1125687ad69bc4870a2f95d440e27988a"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\core.py",
+      "target": "vendor\\motorbridge\\core.py",
+      "sha256": "426a37070678f19c6bd10b41c4bf18a3e1d7336b710d5b9af5a7a0677b204d8b"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\damiao_registers.py",
+      "target": "vendor\\motorbridge\\damiao_registers.py",
+      "sha256": "1ca2b21a735bd95d4518e3d66e51637073779a6951d9e13224c5370f55ba6156"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\dm_device_runtime.py",
+      "target": "vendor\\motorbridge\\dm_device_runtime.py",
+      "sha256": "908366500c8271878342f77ed70bb654c576c26471657a00d7888cab35c643a9"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\errors.py",
+      "target": "vendor\\motorbridge\\errors.py",
+      "sha256": "075ed30f5bcdf717aebb1b9a4946ec64118dc3a056ea54503b76522621a08052"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\gateway.py",
+      "target": "vendor\\motorbridge\\gateway.py",
+      "sha256": "000e847f7f0b454aa4a8d1df381f4dd351ec373dab5257021dc915fa10f59fdb"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\models.py",
+      "target": "vendor\\motorbridge\\models.py",
+      "sha256": "a094cafe933605a54e6d32c5898ca2ecccfc3dc6284b897ddcb56eadc36a2e15"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\platform_hints.py",
+      "target": "vendor\\motorbridge\\platform_hints.py",
+      "sha256": "30d0c4c90795a310e4b9af0fe875953668e522424720c95aa011bf29f061164f"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\_version.py",
+      "target": "vendor\\motorbridge\\_version.py",
+      "sha256": "e8a0f15aa3b1fb7e92d01629a1b91b694362cbc1ba2aa664facd5d1ce99f5c8f"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\__init__.py",
+      "target": "vendor\\motorbridge\\__init__.py",
+      "sha256": "abdb5cb7f74dee73eb3aa0a49632e108d8227ccfd92e767fe314328f0e2cf6a1"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\__main__.py",
+      "target": "vendor\\motorbridge\\__main__.py",
+      "sha256": "87542982f474f2d3ba4df407bb248a2a04224155d522841128b131e6c561b7f3"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\cli\\common.py",
+      "target": "vendor\\motorbridge\\cli\\common.py",
+      "sha256": "46284f44271d34f90b8961a826daecb34dd47154cef1115a17b666d2bfd10938"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\cli\\damiao.py",
+      "target": "vendor\\motorbridge\\cli\\damiao.py",
+      "sha256": "b39ecff293685409989cdd696255a1a7c211ca3a3ee442016fd1b4b527607b77"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\cli\\id_ops.py",
+      "target": "vendor\\motorbridge\\cli\\id_ops.py",
+      "sha256": "0b3a92b318e4dbba3f39fdf2a4d3d1a70eb2febfca701c40273123dd0ab3fe32"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\cli\\main.py",
+      "target": "vendor\\motorbridge\\cli\\main.py",
+      "sha256": "f84e2121c4ee539275ac29fa32e5753ded242fc3fde9fb8059190350d32bd44b"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\cli\\robstride.py",
+      "target": "vendor\\motorbridge\\cli\\robstride.py",
+      "sha256": "905ed2d643832b9642861fefea6b9c6f882413dc828fc3584a0eaa2607cc8d09"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\cli\\run.py",
+      "target": "vendor\\motorbridge\\cli\\run.py",
+      "sha256": "a33c263bce373d0e080f809ca5002cedcd56a921f4948cc7a40d350c417ace9e"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\cli\\scan.py",
+      "target": "vendor\\motorbridge\\cli\\scan.py",
+      "sha256": "5f3633bc1ff3db4164c0cb851fe2c9187fad7b77e6dfce71e37bd61d573e3436"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\cli\\__init__.py",
+      "target": "vendor\\motorbridge\\cli\\__init__.py",
+      "sha256": "2412c170c1a615d20ef6e98db10c69f32416e1d6fc058a5f0c43171730eb1236"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\cli\\__main__.py",
+      "target": "vendor\\motorbridge\\cli\\__main__.py",
+      "sha256": "755a69e0b75fc981a5427d57442fe1e198cc03baf0538505e6abb23ed085fce1"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge\\lib\\motor_abi.dll",
+      "target": "vendor\\motorbridge\\lib\\motor_abi.dll",
+      "sha256": "64136d92fa2cbcd5153020c40f94c030bf7d77ef574807675377a59d66cfea90"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge-0.6.1.dist-info\\entry_points.txt",
+      "target": "vendor\\motorbridge-0.6.1.dist-info\\entry_points.txt",
+      "sha256": "069e7744f336268001c3d2a3b57d792ca3b24fb2b17df67ceefd8a634850cc33"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge-0.6.1.dist-info\\INSTALLER",
+      "target": "vendor\\motorbridge-0.6.1.dist-info\\INSTALLER",
+      "sha256": "0b77bdb04e0461147a7c783c200bc11a6591886e59e2509f5d7f6cb7179d01ab"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge-0.6.1.dist-info\\METADATA",
+      "target": "vendor\\motorbridge-0.6.1.dist-info\\METADATA",
+      "sha256": "6fbcc60048d70dde6d593144cc0cff6f15dbfc6dbedbe523929d4107bcffd248"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge-0.6.1.dist-info\\RECORD",
+      "target": "vendor\\motorbridge-0.6.1.dist-info\\RECORD",
+      "sha256": "d48793f13847102950c1620db612c64fc05a9873b466c4e21a5c60c950ff0ddf"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge-0.6.1.dist-info\\REQUESTED",
+      "target": "vendor\\motorbridge-0.6.1.dist-info\\REQUESTED",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge-0.6.1.dist-info\\top_level.txt",
+      "target": "vendor\\motorbridge-0.6.1.dist-info\\top_level.txt",
+      "sha256": "58e38d61bc9e5651cc3a7633dca92baf0f902933ba79aea532c07290b24df16e"
+    },
+    {
+      "source": "small_arm\\vendor\\motorbridge-0.6.1.dist-info\\WHEEL",
+      "target": "vendor\\motorbridge-0.6.1.dist-info\\WHEEL",
+      "sha256": "54332955ccfb8fce55032f37455dcda399275ab778fa0034244622150e5e1829"
+    },
+    {
+      "source": "large_arm\\model\\arm_v7_empty.urdf",
+      "target": "model\\arm_v7_empty.urdf",
+      "sha256": "18e1065f853223b79f8dbb0dad76eda3a18f99abe39ccf787019a81a5ba3ba8d"
+    },
+    {
+      "source": "large_arm\\model\\arm_v7_payload_2kg.urdf",
+      "target": "model\\arm_v7_payload_2kg.urdf",
+      "sha256": "23f00d54f4acfcc1a7762505c1b7d447cc9206351cde80cac4c5a7f8bd3d9302"
+    }
+  ]
+}

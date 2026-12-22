@@ -1,0 +1,92 @@
+{
+  "schema_version": 1,
+  "robot": "large_arm_pc",
+  "source": "current g_gravity_ arrays; global gravity gain applied separately",
+  "joints": {
+    "j0": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 0.2,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.0,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05,
+      "hold_kp": 0.5,
+      "hold_kd": 0.05,
+      "hold_error_limit_rad": 0.35
+    },
+    "j1": {
+      "gravity_gain": 1.1,
+      "torque_limit_nm": 28.0,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.1,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05,
+      "hold_kp": 150.0,
+      "hold_kd": 5.0,
+      "hold_error_limit_rad": 0.35
+    },
+    "j2": {
+      "gravity_gain": 1.3,
+      "torque_limit_nm": 18.0,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.1,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.6,
+      "hold_kp": 100.0,
+      "hold_kd": 6.0,
+      "hold_error_limit_rad": 0.6
+    },
+    "j3": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 8.0,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.6,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05,
+      "hold_kp": 8.0,
+      "hold_kd": 0.2,
+      "hold_error_limit_rad": 0.35
+    },
+    "j4": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 1.0,
+      "damping_kd": 0.0,
+      "torque_direction": -1,
+      "friction_coulomb_nm": 0.2,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.1,
+      "hold_kp": 10.0,
+      "hold_kd": 0.2,
+      "hold_error_limit_rad": 0.6
+    },
+    "j5": {
+      "gravity_gain": 1.0,
+      "torque_limit_nm": 0.02,
+      "damping_kd": 0.0,
+      "torque_direction": 1,
+      "friction_coulomb_nm": 0.0,
+      "friction_viscous": 0.0,
+      "friction_deadband_rad_s": 0.05,
+      "hold_kp": 0.0,
+      "hold_kd": 0.0,
+      "hold_error_limit_rad": 0.35
+    }
+  },
+  "usage": "修改j0～j5对应参数，程序启动时读取；修改后重启。CLI倍率再乘gravity_gain。",
+  "units": {
+    "gravity_gain": "重力倍率；1.1=110%，再乘命令行scale",
+    "torque_limit_nm": "软件合计力矩上限N.m",
+    "damping_kd": "自由模式反向阻尼N.m/(rad/s)",
+    "torque_direction": "只修正重力方向，填1或-1",
+    "friction_coulomb_nm": "沿运动方向的摩擦助力N.m",
+    "friction_viscous": "随速度增加的助力N.m/(rad/s)",
+    "friction_deadband_rad_s": "摩擦助力启动速度rad/s",
+    "hold_kp": "LOCK位置保持刚度N.m/rad",
+    "hold_kd": "LOCK阻尼N.m/(rad/s)",
+    "hold_error_limit_rad": "LOCK保持误差上限rad"
+  }
+}

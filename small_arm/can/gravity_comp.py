@@ -82,6 +82,7 @@ def parse_args(argv=None):
     p.add_argument("--follow-port", help="wireless DAP port; auto-detect by default")
     p.add_argument("--follow-rate", type=positive, default=60.0, help="DAP send rate Hz, 10..60 (default 60)")
     p.add_argument("--follow-mapping", type=Path, default=DEFAULT_MAPPING, help="relative mode uses mapping signs")
+    p.add_argument("--payload", choices=("empty", "2kg"), default="empty", help="big-arm payload (default empty); requires teleop/teleop-preview")
     p.add_argument("--gripper-keyboard", action="store_true", help="UART7 position gripper: O=-3.5rad, C=6.5rad, Space hold")
     p.add_argument("joints", nargs="*", help="select joints, e.g. j1 j2, or all for all six small-arm joints")
     args = p.parse_args(argv)
@@ -113,7 +114,7 @@ def parse_args(argv=None):
                 raise ValueError("--teleop requires --follow-joints, e.g. --follow-joints 3")
             if not 10 <= args.follow_rate <= 60:
                 raise ValueError("--follow-rate must be 10..60 Hz")
-        elif args.follow_joints or args.follow_port or args.gripper_keyboard:
+        elif args.follow_joints or args.follow_port or args.gripper_keyboard or args.payload != "empty":
             raise ValueError("--follow-joints/--follow-port/--gripper-keyboard require --teleop or --teleop-preview")
         args.axes = parse_output_joints(args.joints)
         args.axis_scales = [args.scale]*6
@@ -209,7 +210,7 @@ def main(argv=None, *, controller_factory=None):
         if args.teleop or args.teleop_preview:
             teleop = GravityTeleop(load_joint_map(args.follow_mapping, strict=True), args.follow_axes,
                                    send=args.teleop, port=args.follow_port, rate=args.follow_rate,
-                                   gripper_keyboard=args.gripper_keyboard)
+                                   gripper_keyboard=args.gripper_keyboard, payload=args.payload)
         handle, writer = open_log(args.csv, args.axes, show_torque=args.show_torque)
         factory = controller_factory or backend_factory(args)
         ctrl = factory(device, channel)

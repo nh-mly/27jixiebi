@@ -113,6 +113,7 @@ bsp/bsp_tools.c \
 modules/motor/DMmotor/dmmotor.c \
 modules/algorithm/joint_filter/joint_filter.c \
 modules/gravity/gravity_urdf.c \
+modules/gravity/gravity_payload_urdf.c \
 modules/protocol/custom_controller/custom_controller.c \
 modules/protocol/daplink/arm_link.c \
 modules/protocol/daplink/arm_telemetry.c \

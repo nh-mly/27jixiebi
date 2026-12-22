@@ -194,9 +194,9 @@ def main(argv=None):
             return mapping.apply(small_now)
 
         target_now = map_targets(small)
-        print("起始 BIG " + " ".join(f"CAN{i}/J{i + 1}={big_initial[i]:+.4f}" for i in range(6)), flush=True)
+        print("起始 BIG " + " ".join(f"CAN{i}/J{i}={big_initial[i]:+.4f}" for i in range(6)), flush=True)
         print("起始 SMALL " + " ".join(f"J{i}={small_initial[i]:+.4f}" for i in range(6)), flush=True)
-        print("映射目标 " + " ".join(f"CAN{i}/J{i + 1}={target_now[i]:+.4f}" for i in range(6)), flush=True)
+        print("映射目标 " + " ".join(f"CAN{i}/J{i}={target_now[i]:+.4f}" for i in range(6)), flush=True)
 
         if args.send:
             bad = [(j, target_now[j], big_initial[j])
@@ -246,7 +246,7 @@ def main(argv=None):
                 for joint in joints:
                     tgt = mapped[joint]
                     act = big_actual[joint]
-                    parts.append(f"CAN{joint}/J{joint + 1} 小臂={small[joint]:+.4f} 目标={tgt:+.4f} "
+                    parts.append(f"CAN{joint}/J{joint} 小臂={small[joint]:+.4f} 目标={tgt:+.4f} "
                                  f"大臂={act:+.4f} 差={tgt - act:+.4f}")
                 print(f"[{now - t0:5.2f}s] " + " | ".join(parts), flush=True)
                 next_print = now + 0.25

@@ -68,6 +68,8 @@ void ArmTelemetryPoll(uint32_t now_ms, const float actual_rad[6],
     Uart7CmdRxService();
     if (huart7.gState != HAL_UART_STATE_READY)
         return;
+    if (Uart7PayloadTransmit())
+        return;
 
     uint32_t seq = 0U;
     uint32_t count = 0U;

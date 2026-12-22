@@ -1,5 +1,6 @@
 {
-  "emberprobe.armToolchainPath": "D:/gw/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin",
-  "emberprobe.gdbPath": "D:/gw/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin/arm-none-eabi-gdb.exe",
-  "emberprobe.objdumpPath": "D:/gw/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin/arm-none-eabi-objdump.exe"
+  "emberprobe.armToolchainPath": "D:/tools/arm-gnu-14.2/bin",
+  "emberprobe.gdbPath": "D:/tools/arm-gnu-14.2/bin/arm-none-eabi-gdb.exe",
+  "emberprobe.objdumpPath": "D:/tools/arm-gnu-14.2/bin/arm-none-eabi-objdump.exe",
+  "task.saveBeforeRun": "always"
 }

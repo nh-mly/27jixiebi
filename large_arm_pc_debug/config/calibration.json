@@ -1,0 +1,102 @@
+{
+  "schema_version": 1,
+  "robot": "large_arm_pc",
+  "source": "current large_arm/modules/gravity/gravity_urdf.c; user confirmed zero unchanged",
+  "angle_unit": "rad",
+  "joint_order": [
+    "J0",
+    "J1",
+    "J2",
+    "J3",
+    "J4",
+    "J5"
+  ],
+  "model_joint_order": [
+    "joint1",
+    "joint2",
+    "joint3",
+    "joint4",
+    "joint5",
+    "joint6"
+  ],
+  "encoder_zero_rad": [
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0,
+    0.0
+  ],
+  "position_sign": [
+    -1.0,
+    -1.0,
+    -1.0,
+    -1.0,
+    1.0,
+    1.0
+  ],
+  "angle_scale": [
+    1,
+    1,
+    1,
+    1,
+    1,
+    1
+  ],
+  "joints": [
+    {
+      "joint": "J0",
+      "model": "8009",
+      "can_id": "0x0",
+      "feedback_id": "0x10",
+      "urdf_joint": "joint1",
+      "encoder_zero_rad": 0.0,
+      "position_sign": -1.0
+    },
+    {
+      "joint": "J1",
+      "model": "10010",
+      "can_id": "0x1",
+      "feedback_id": "0x11",
+      "urdf_joint": "joint2",
+      "encoder_zero_rad": 0.0,
+      "position_sign": -1.0
+    },
+    {
+      "joint": "J2",
+      "model": "10010",
+      "can_id": "0x2",
+      "feedback_id": "0x12",
+      "urdf_joint": "joint3",
+      "encoder_zero_rad": 0.0,
+      "position_sign": -1.0
+    },
+    {
+      "joint": "J3",
+      "model": "4340P",
+      "can_id": "0x3",
+      "feedback_id": "0x13",
+      "urdf_joint": "joint4",
+      "encoder_zero_rad": 0.0,
+      "position_sign": -1.0
+    },
+    {
+      "joint": "J4",
+      "model": "4340P",
+      "can_id": "0x4",
+      "feedback_id": "0x14",
+      "urdf_joint": "joint5",
+      "encoder_zero_rad": 0.0,
+      "position_sign": 1.0
+    },
+    {
+      "joint": "J5",
+      "model": "4310",
+      "can_id": "0x5",
+      "feedback_id": "0x15",
+      "urdf_joint": "joint6",
+      "encoder_zero_rad": 0.0,
+      "position_sign": 1.0
+    }
+  ]
+}

@@ -2,6 +2,8 @@
 
 在此目录运行 Python。支持 Python 3.10 及以上，Windows USB-CAN 使用本地 vendor 和 hardware/lib 的驱动。仅无线串口需要 pyserial，新环境可用 python -m pip install -r requirements.txt。
 
+大臂负载选择：`app.py --teleop`默认空载，可加`--payload empty`或`--payload 2kg`。不用小臂的单轴负载调试入口为`py -3.10 -m communication.payload_debug`，完整命令和独立参数文件见[负载重力补偿调试](docs/负载重力补偿调试.md)。需要编译烧录新增负载协议的大臂固件。
+
 ## 离线检查与只读命令
 
 ~~~powershell

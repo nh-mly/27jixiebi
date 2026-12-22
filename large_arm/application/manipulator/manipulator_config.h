@@ -22,8 +22,8 @@
 #define MANIP_AUTO_ZERO_TOL        0.01f
 
 /* 夹爪 MIT 位置环；O=-3.5rad打开，C=6.5rad闭合。 */
-#define MANIP_GRIPPER_MIN_RAD      (-3.5f)
-#define MANIP_GRIPPER_MAX_RAD      10.0f
+#define MANIP_GRIPPER_MIN_RAD      (0.0f)
+#define MANIP_GRIPPER_MAX_RAD      11.0f
 #define MANIP_GRIPPER_OPEN_RAD     MANIP_GRIPPER_MIN_RAD
 #define MANIP_GRIPPER_CLOSE_RAD    MANIP_GRIPPER_MAX_RAD
 #define MANIP_GRIPPER_KP           5.0f

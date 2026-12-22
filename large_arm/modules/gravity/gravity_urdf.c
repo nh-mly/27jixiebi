@@ -1,4 +1,5 @@
 #include "gravity_urdf.h"
+#include "gravity_payload_urdf.h"
 
 #include <math.h>
 
@@ -270,7 +271,10 @@ static void model_torque(const float q[GRAVITY_DOF], float hold[GRAVITY_DOF])
         for (uint8_t j = i; j < GRAVITY_DOF; j++)
         {
             Vec3 lever = vec3_sub(coms[j], pivots[i]);
-            Vec3 force = vec3_scale(gravity, kMass[j]);
+            float mass = kMass[j];
+            if (j == GRAVITY_DOF - 1U)
+                mass += GravityPayload_ExtraMass();
+            Vec3 force = vec3_scale(gravity, mass);
             external += vec3_dot(axes[i], vec3_cross(lever, force));
         }
         hold[i] = -external;
@@ -317,16 +321,16 @@ void GravityUrdf_Calculate(const float encoder[GRAVITY_DOF],
     {
         g_gravity_model[i] = hold[i];
         float out = hold[i] * (float)kPositionSign[i] *
-                    g_gravity_gain * g_gravity_scale[i] * (float)g_gravity_dir[i];
+                    g_gravity_gain * GravityPayload_Scale(i) * (float)GravityPayload_Direction(i);
         if (!isfinite(out))
         {
             g_gravity_fault = 1U;
             out = 0.0f;
         }
-        if (out > g_gravity_limit[i])
-            out = g_gravity_limit[i];
-        else if (out < -g_gravity_limit[i])
-            out = -g_gravity_limit[i];
+        if (out > GravityPayload_Limit(i))
+            out = GravityPayload_Limit(i);
+        else if (out < -GravityPayload_Limit(i))
+            out = -GravityPayload_Limit(i);
         g_gravity_out[i] = out;
         torque[i] = out;
     }
@@ -361,6 +365,8 @@ static void clear_debug_terms(void)
 
 static uint8_t params_valid(void)
 {
+    if (!GravityPayload_Valid())
+        return 0U;
     if (!isfinite(g_gravity_gain) || g_gravity_gain < 0.0f)
         return 0U;
     if (!isfinite(g_gravity_ramp_s) || g_gravity_ramp_s < 0.0f)
@@ -385,20 +391,20 @@ static uint8_t params_valid(void)
 
     for (uint8_t i = 0U; i < GRAVITY_DOF; i++)
     {
-        if (!isfinite(g_gravity_scale[i]) || g_gravity_scale[i] < 0.0f)
+        if (!isfinite(GravityPayload_Scale(i)) || GravityPayload_Scale(i) < 0.0f)
             return 0U;
-        if (!isfinite(g_gravity_limit[i]) || g_gravity_limit[i] < 0.0f)
+        if (!isfinite(GravityPayload_Limit(i)) || GravityPayload_Limit(i) < 0.0f)
             return 0U;
-        if (g_gravity_dir[i] != 1 && g_gravity_dir[i] != -1)
+        if (GravityPayload_Direction(i) != 1 && GravityPayload_Direction(i) != -1)
             return 0U;
-        if (!isfinite(g_gravity_damping[i]) || g_gravity_damping[i] < 0.0f)
+        if (!isfinite(GravityPayload_Damping(i)) || GravityPayload_Damping(i) < 0.0f)
             return 0U;
-        if (!isfinite(g_gravity_friction_c[i]) || g_gravity_friction_c[i] < 0.0f)
+        if (!isfinite(GravityPayload_FrictionC(i)) || GravityPayload_FrictionC(i) < 0.0f)
             return 0U;
-        if (!isfinite(g_gravity_friction_v[i]) || g_gravity_friction_v[i] < 0.0f)
+        if (!isfinite(GravityPayload_FrictionV(i)) || GravityPayload_FrictionV(i) < 0.0f)
             return 0U;
-        if (!isfinite(g_gravity_friction_deadband[i]) ||
-            g_gravity_friction_deadband[i] <= 0.0f)
+        if (!isfinite(GravityPayload_Deadband(i)) ||
+            GravityPayload_Deadband(i) <= 0.0f)
             return 0U;
         if (!isfinite(g_gravity_hold_kp[i]) || g_gravity_hold_kp[i] < 0.0f)
             return 0U;
@@ -415,20 +421,20 @@ static uint8_t params_valid(void)
 
 static float friction_torque(uint8_t i, float v)
 {
-    const float deadband = g_gravity_friction_deadband[i];
+    const float deadband = GravityPayload_Deadband(i);
     const float excess = fmaxf(0.0f, fabsf(v) - deadband);
     if (excess <= 0.0f)
         return 0.0f;
     const float blend = fminf(1.0f, excess / deadband);
-    const float magnitude = g_gravity_friction_c[i] * blend +
-                            g_gravity_friction_v[i] * excess;
+    const float magnitude = GravityPayload_FrictionC(i) * blend +
+                            GravityPayload_FrictionV(i) * excess;
     return copysignf(magnitude, v);
 }
 
 static float brake_gain(uint8_t i, const float torque_step[GRAVITY_DOF],
                         const float v_max[GRAVITY_DOF])
 {
-    const float cap = g_gravity_limit[i];
+    const float cap = GravityPayload_Limit(i);
     const float step = torque_step[i];
     if (cap <= step)
         return 0.0f;
@@ -821,15 +827,15 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
             continue;
 
         const float gravity = hold[i] * (float)kPositionSign[i] *
-                              g_gravity_gain * g_gravity_scale[i] *
-                              (float)g_gravity_dir[i] * s_ramp;
+                              g_gravity_gain * GravityPayload_Scale(i) *
+                              (float)GravityPayload_Direction(i) * s_ramp;
         float damping = 0.0f;
         float friction = 0.0f;
         float position = 0.0f;
 
         if (effective_mode == 1U)
         {
-            damping = -g_gravity_damping[i] * velocity[i] * s_ramp;
+            damping = -GravityPayload_Damping(i) * velocity[i] * s_ramp;
             friction = friction_torque(i, velocity[i]) * s_ramp;
         }
         else if (effective_mode == 2U)
@@ -853,7 +859,7 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
             else
             {
                 g_gravity_damping_term[i] =
-                    -g_gravity_damping[i] * velocity[i] * s_ramp;
+                    -GravityPayload_Damping(i) * velocity[i] * s_ramp;
             }
         }
         else if (effective_mode == 3U)
@@ -876,7 +882,7 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
             return;
         }
 
-        float usable = g_gravity_limit[i] - torque_step[i];
+        float usable = GravityPayload_Limit(i) - torque_step[i];
         if (usable < 0.0f)
             usable = 0.0f;
         if (requested > usable)

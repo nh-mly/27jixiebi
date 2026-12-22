@@ -141,6 +141,7 @@ def show_angles(stream, duration, *, clock=time.monotonic, sleep=time.sleep):
     last_seen = start
     frames = 0
     last = None
+    print("大臂角度：J0～J5对应CAN0～CAN5；J6为夹爪，当前协议未回传其角度。", flush=True)
     while clock() - start < duration:
         chunk = stream.read_available()
         if not chunk:
@@ -154,10 +155,12 @@ def show_angles(stream, duration, *, clock=time.monotonic, sleep=time.sleep):
             if now - last_print >= 0.2:
                 angles = msg.feedback.actual_rad
                 values = " ".join(
-                    f"J{i + 1}={angles[i]:+.4f}rad({math.degrees(angles[i]):+.1f}deg)"
+                    (f"J{i}={angles[i]:+.4f}rad({math.degrees(angles[i]):+.1f}deg)"
+                     if msg.valid_mask & (1 << i) else f"J{i}=无效")
                     for i in range(6))
                 print(f"[{now - start:6.2f}s] state={msg.feedback.state} "
-                      f"valid=0x{msg.valid_mask:02X} ticket={msg.ticket} {values}", flush=True)
+                      f"fault={msg.feedback.fault_code} valid=0x{msg.valid_mask:02X} "
+                      f"ticket={msg.ticket} {values}", flush=True)
                 last_print = now
     if not frames:
         raise OSError("未收到下位机关节角帧。确认已烧录带遥测的正式固件（UART7 115200），"
@@ -167,7 +170,10 @@ def show_angles(stream, duration, *, clock=time.monotonic, sleep=time.sleep):
           f"rate={frames / max(clock() - start, 1e-6):.1f}Hz")
     if frames < 3 or clock() - last_seen >= .25:
         raise OSError("关节角遥测帧不足或已中断。")
-    print("PASS 下位机关节角只读遥测正常（未发送任何控制帧）。")
+    if last.valid_mask == 0x3F and last.feedback.state != "fault":
+        print("PASS 大臂J0～J5角度有效（只读，未发送任何控制帧）。")
+    else:
+        print("注意：已收到遥测报文，但末帧角度无效或处于故障状态，不能据此判断电机位置。")
     return frames
 
 

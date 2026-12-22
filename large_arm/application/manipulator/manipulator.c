@@ -9,6 +9,7 @@
 #include "uart7_cmd_rx.h"
 #include "arm_tool.h"
 #include "gravity_urdf.h"
+#include "gravity_payload_urdf.h"
 #include "daemon.h"
 #include "cmsis_os.h"
 #include "main.h"
@@ -33,6 +34,7 @@ static uint8_t s_offline_cnt[MANIP_MOTOR_NUM];
 static uint8_t s_u7_active;
 static uint32_t s_u7_axis_mask;
 static uint32_t s_last_u7_cmd_count;
+static uint32_t s_payload_debug_rx_ms;
 
 /* 安全层故障锁存：只有显式写 g_safety_reset 才清除 */
 volatile uint32_t g_safety_fault = 0U;
@@ -96,6 +98,78 @@ static void safety_latch(uint32_t fault)
 {
     g_safety_fault |= fault;
     g_safety_latched = 1U;
+}
+
+static void payload_debug_stop(void)
+{
+    const uint8_t i = g_payload_debug_axis;
+    if (i < MANIP_ARM_JOINT_NUM && s_motors[i] != NULL)
+    {
+        JointFilter_ResetToPosition(&s_filters[i], s_motors[i]->measure.position);
+        s_target[i] = s_motors[i]->measure.position;
+    }
+    g_payload_debug_axis = 0xFFU;
+}
+
+static void process_payload_command(uint8_t online)
+{
+    const uint32_t now_ms = HAL_GetTick();
+    if (g_payload_debug_axis < MANIP_ARM_JOINT_NUM &&
+        ((uint32_t)(now_ms - s_payload_debug_rx_ms) > MANIP_CMD_TIMEOUT_MS ||
+         !online || g_safety_latched || g_gravity_abort))
+        payload_debug_stop();
+
+    uint8_t seq, b[6]; float v[6];
+    if (!Uart7PayloadTake(&seq, v, b)) return;
+    const uint8_t op = b[0], axis = b[2];
+    uint8_t status = 0U;
+    if (b[5] != 0xB2U || b[4] != 0U || b[1] > 1U || axis >= MANIP_ARM_JOINT_NUM || op > 5U)
+        status = 1U;
+    else if (op == 1U)
+    {
+        if (b[1] != g_payload_profile && (s_command_active || g_payload_debug_axis < MANIP_ARM_JOINT_NUM))
+            status = 2U;
+        else
+            g_payload_profile = b[1];
+    }
+    else if (b[1] != g_payload_profile)
+        status = 3U;
+    else if (op == 2U)
+    {
+        if (g_payload_profile != 1U || !GravityPayload_Set(axis, v, (int8_t)b[3])) status = 1U;
+    }
+    else if (op == 3U)
+    {
+        if (!online || !s_filters_ready || g_safety_latched || g_gravity_abort || s_safety_grace ||
+            g_gravity_mode != 3U || s_command_active || g_payload_profile != 1U)
+            status = 2U;
+        else
+        {
+            if (g_payload_debug_axis != axis) payload_debug_stop();
+            g_payload_debug_axis = axis;
+        }
+    }
+    else if (op == 4U)
+        payload_debug_stop();
+
+    if (!status) s_payload_debug_rx_ms = now_ms;
+    const uint8_t reply_axis = axis < MANIP_ARM_JOINT_NUM ? axis : 0U;
+    int8_t direction;
+    GravityPayload_Get(reply_axis, v, &direction);
+    uint8_t reply[6] = {status, g_payload_profile, reply_axis, (uint8_t)direction,
+                       g_payload_debug_axis, 0xB2U};
+    if (op == 5U && !status)
+    {
+        v[0] = s_motors[reply_axis] ? s_motors[reply_axis]->measure.position : 0.0f;
+        v[1] = s_motors[reply_axis] ? s_motors[reply_axis]->measure.velocity : 0.0f;
+        v[2] = g_gravity_gravity_term[reply_axis];
+        v[3] = g_gravity_friction_term[reply_axis];
+        v[4] = g_gravity_out[reply_axis];
+        v[5] = GravityPayload_Limit(reply_axis);
+        reply[3] = g_gravity_mode;
+        reply[5] = 0xB3U;
+    }
+    Uart7PayloadReply(seq, v, reply);
 }
 
 /*
@@ -467,8 +541,19 @@ static void send_outputs(void)
                 if (p->active == 0U || s_motors[i] == NULL)
                     continue;
 
-                DMMotorSetMIT(s_motors[i], s_filters[i].target_pos, 0.0f,
-                              p->kp, p->kd, t_ff[i]);
+                if (g_payload_debug_axis == i)
+                {
+                    const float damping = -GravityPayload_Damping(i) * s_motors[i]->measure.velocity;
+                    const float usable = fmaxf(0.0f, GravityPayload_Limit(i) -
+                        2.0f * fabsf(s_motors[i]->range.t_max) / 4095.0f);
+                    const float output = clampf(t_ff[i] + damping, -usable, usable);
+                    g_gravity_damping_term[i] = damping;
+                    g_gravity_out[i] = output;
+                    DMMotorSetMIT(s_motors[i], 0.0f, 0.0f, 0.0f, 0.0f, output);
+                }
+                else
+                    DMMotorSetMIT(s_motors[i], s_filters[i].target_pos, 0.0f,
+                                  p->kp, p->kd, t_ff[i]);
             }
         }
     }
@@ -531,6 +616,8 @@ void ManipulatorInit(void)
     /* 模式由 MANIP_GRAVITY_MODE 决定：0=纯 MIT 位置；3=位置控制 + 重力前馈 */
     g_gravity_mode = MANIP_GRAVITY_MODE;
     g_gravity_active = 0U;
+    g_payload_profile = 0U;
+    g_payload_debug_axis = 0xFFU;
     Uart7CmdRxInit();
     ArmTelemetryInit();
     arm_tool_init();
@@ -578,6 +665,8 @@ void ManipulatorTask(void const *argument)
 
         const uint8_t online = feedback_online();
         safety_check(online);
+        Uart7CmdRxService();
+        process_payload_command(online);
 
         if (online == 0U)
         {
@@ -625,6 +714,7 @@ void ManipulatorTask(void const *argument)
 
                 if (load_command(command) != 0U)
                 {
+                    payload_debug_stop();
                     u7_end_follow();
                     if (s_command_active == 0U)
                         reset_filters_to_feedback();
@@ -659,8 +749,11 @@ void ManipulatorTask(void const *argument)
                     if (axis_mask != 0U)
                     {
                         s_auto_zero_active = 0U;
-                        if (load_u7_command(axis_mask, command) != 0U)
+                        if (((buttons[2] == 0xB2U && buttons[3] == g_payload_profile) ||
+                             (buttons[2] != 0xB2U && g_payload_profile == 0U)) &&
+                            load_u7_command(axis_mask, command) != 0U)
                         {
+                            payload_debug_stop();
                             if (s_command_active == 0U || s_u7_active == 0U)
                                 reset_filters_to_feedback();
                             memcpy(s_target, command, sizeof(s_target));

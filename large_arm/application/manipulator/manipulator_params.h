@@ -42,17 +42,18 @@ typedef struct
 
 /*
  * 软限位为实测编码器坐标（DM Tool / measure.position）。
- * 连续关节：CAN ID 0（DM8009）和 CAN ID 3（DM4340P），用电机 PMAX ±12.5 rad 作为有限软件边界。
+ * CAN ID 0（DM8009）按新零位限制为 -4.5051585 ~ -1.0145 rad，总行程 200 度。
+ * CAN ID 3（DM4340P）为连续关节，用电机 PMAX ±12.5 rad 作为有限软件边界。
  * CAN ID 1/2/4/5 为有限行程关节；CAN ID 5 软限位为 -1.6645 ~ 3.8412 rad。
  * 夹爪 CAN ID 6（DM4310）由 gripper_control 独立按 -3.5 ~ 6.5 rad 位置控制。
  * 重力前馈由 modules/gravity/gravity_urdf.c 负责，ff_* 已停用。
  */
 static const ManipJointParam_t kManipJointParams[MANIP_ARM_JOINT_NUM] = {
-    // CAN ID 0: DM8009（连续关节）
+    // CAN ID 0: DM8009
     {
         .model = DM_MOTOR_8009, .can_id = 0, .sign = 1, .active = 1,
-        /* 连续关节：软件按电机 PMAX ±12.5 rad 截断；线缆有限时改小 */
-        .q_min = -12.5f, .q_max = 12.5f, .kp = 88.0f, .kd = 3.8f,
+        /* 从 -1.0145 rad 朝角度减小方向转 200 度，另一端为 -4.5051585 rad。 */
+        .q_min = -4.5051585f, .q_max = -1.0145f, .kp = 88.0f, .kd = 3.8f,
         .omega = 6.0f, .max_vel = 0.8f,
         .ff_a = 0.0f, .ff_phi = 0.0f, .ff_b = 0.0f, .ff_psi = 0.0f,
     },

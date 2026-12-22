@@ -7,7 +7,7 @@ import unittest
 from unittest.mock import Mock, patch
 
 from can import gravity_comp as comp
-from communication.gripper import GripperKeyboard, HOLD, OPEN, CLOSE, RELEASE, GRIPPER_MAGIC
+from communication.gripper import GripperKeyboard, HOLD, OPEN, CLOSE, RELEASE, GRIPPER_MAGIC, LABELS
 from communication.gripper_keyboard import main
 from communication.gravity_teleop import GravityTeleop
 from control.joint_mapper import JointMap
@@ -43,8 +43,8 @@ class GripperTests(unittest.TestCase):
             keyboard.release()
             self.assertEqual(keyboard.action, RELEASE)
         self.assertEqual(out.getvalue().count("GRIPPER 请求"), 4)
-        self.assertIn("打开到 -3.5 rad", out.getvalue())
-        self.assertIn("闭合到 6.5 rad", out.getvalue())
+        self.assertIn(LABELS[OPEN], out.getvalue())
+        self.assertIn(LABELS[CLOSE], out.getvalue())
 
     def test_packets_keep_joint_mask_and_support_gripper_only(self):
         for joints, only in (((3,), False), ((), True)):
@@ -62,7 +62,7 @@ class GripperTests(unittest.TestCase):
                             console.keys.append(key)
                         session._tick()
                         packet = struct.unpack_from("<6f6B", stream.writes[-1], 7)
-                        self.assertEqual(packet[6:], (action, GRIPPER_MAGIC, 0, 0,
+                        self.assertEqual(packet[6:], (action, GRIPPER_MAGIC, 0 if only else 0xB2, 0,
                                                        0 if only else 8, 0xA5))
                         clock.now += .05
                     if not only:

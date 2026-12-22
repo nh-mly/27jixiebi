@@ -2,7 +2,7 @@
   "configurations": [
     {
       "name": "STM32H723",
-      "compilerPath": "D:/gw/xpack-arm-none-eabi-gcc-14.2.1-1.1/bin/arm-none-eabi-gcc.exe",
+      "compilerPath": "D:/tools/arm-gnu-14.2/bin/arm-none-eabi-gcc.exe",
       "compilerArgs": [
         "-mcpu=cortex-m7",
         "-mthumb",

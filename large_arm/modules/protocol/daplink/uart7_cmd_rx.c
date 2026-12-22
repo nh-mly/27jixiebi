@@ -30,6 +30,10 @@ static uint8_t s_len;
 static volatile uint8_t s_ack_pending;
 static volatile uint32_t s_ack_seq;
 static volatile uint32_t s_ack_count;
+static uint8_t s_payload_pending, s_payload_seq, s_payload_buttons[6];
+static float s_payload_values[6];
+static uint8_t s_payload_reply[U7_FRAME_SIZE], s_payload_tx[U7_FRAME_SIZE];
+static uint8_t s_payload_reply_pending;
 
 static void ring_reset_keep_last(uint8_t byte)
 {
@@ -69,7 +73,7 @@ static void parse_byte(uint8_t byte)
     if (s_len < 7U)
         return;
     const uint16_t cmd_id = (uint16_t)(s_frame[5] | ((uint16_t)s_frame[6] << 8));
-    if (cmd_id != CC_CMD_ID)
+    if (cmd_id != CC_CMD_ID && cmd_id != 0x0303U)
     {
         ++g_u7_cmd_id_error_count;
         ring_reset_keep_last(byte);
@@ -81,6 +85,16 @@ static void parse_byte(uint8_t byte)
     {
         ++g_u7_cmd_crc_error_count;
         ring_reset_keep_last(byte);
+        return;
+    }
+
+    if (cmd_id == 0x0303U)
+    {
+        memcpy(s_payload_values, &s_frame[7], sizeof(s_payload_values));
+        memcpy(s_payload_buttons, &s_frame[31], sizeof(s_payload_buttons));
+        s_payload_seq = s_frame[3];
+        s_payload_pending = 1U;
+        s_len = 0U;
         return;
     }
 
@@ -124,6 +138,7 @@ void Uart7CmdRxInit(void)
     s_tail = 0U;
     s_len = 0U;
     s_ack_pending = 0U;
+    s_payload_pending = s_payload_reply_pending = 0U;
     g_u7_cmd_rx_bytes = 0U;
     g_u7_cmd_valid_count = 0U;
     g_u7_cmd_crc_error_count = 0U;
@@ -165,4 +180,37 @@ uint8_t Uart7CmdRxTakeAck(uint32_t *seq, uint32_t *count)
     if (primask == 0U)
         __enable_irq();
     return pending;
+}
+
+uint8_t Uart7PayloadTake(uint8_t *seq, float values[6], uint8_t buttons[6])
+{
+    if (!s_payload_pending) return 0U;
+    *seq = s_payload_seq;
+    memcpy(values, s_payload_values, sizeof(s_payload_values));
+    memcpy(buttons, s_payload_buttons, sizeof(s_payload_buttons));
+    s_payload_pending = 0U;
+    return 1U;
+}
+
+void Uart7PayloadReply(uint8_t seq, const float values[6], const uint8_t buttons[6])
+{
+    memset(s_payload_reply, 0, sizeof(s_payload_reply));
+    s_payload_reply[0] = 0xA5U;
+    s_payload_reply[1] = CC_PAYLOAD_SIZE;
+    s_payload_reply[3] = seq;
+    Append_CRC8_Check_Sum(s_payload_reply, 5U);
+    s_payload_reply[5] = 0x04U; s_payload_reply[6] = 0x03U;
+    memcpy(&s_payload_reply[7], values, 24U);
+    memcpy(&s_payload_reply[31], buttons, 6U);
+    Append_CRC16_Check_Sum(s_payload_reply, sizeof(s_payload_reply));
+    s_payload_reply_pending = 1U;
+}
+
+uint8_t Uart7PayloadTransmit(void)
+{
+    if (!s_payload_reply_pending || huart7.gState != HAL_UART_STATE_READY) return 0U;
+    memcpy(s_payload_tx, s_payload_reply, sizeof(s_payload_tx));
+    if (HAL_UART_Transmit_IT(&huart7, s_payload_tx, sizeof(s_payload_tx)) != HAL_OK) return 0U;
+    s_payload_reply_pending = 0U;
+    return 1U;
 }
