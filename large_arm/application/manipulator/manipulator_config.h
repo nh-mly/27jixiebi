@@ -10,7 +10,7 @@
 #define MANIP_POWER_ON_DELAY_MS    1500U
 #define MANIP_ENABLE_DELAY_MS      30U
 
-/* 指令超时：超过 150 ms 没有新帧则停止追新目标，保持当前位置 */
+/* 指令超时：超过 150 ms 没有新帧停止追目标；自动跟随结束后回到 FREE。 */
 #define MANIP_CMD_TIMEOUT_MS       150U
 
 /* 掉使能检测：每 300 ms 扫一次，连续 3 次 state==0 才重发使能 */
@@ -46,7 +46,11 @@
 #define MANIP_U7_MAGIC_BUTTON_INDEX    5U
 #define MANIP_U7_MAGIC_BUTTON_VALUE    0xA5U
 
-/* 重力控制模式：0=纯 MIT 位置；3=POSITION+FF（位置控制 + 重力前馈） */
-#define MANIP_GRAVITY_MODE             3U
+/* 上电模式：1=FREE自由补偿；3=位置控制+重力前馈（上电保持当前位置）。 */
+#define MANIP_GRAVITY_MODE             1U
+
+/* FREE启动后，收到通过校验的关节目标才进入mode3；超时/离线/非法目标返回FREE。
+ * 故障锁存或重力abort时不自动切换、不清故障。仅夹爪帧不会启动关节位置环。 */
+#define MANIP_FREE_START_TELEOP        1U
 
 #endif // MANIPULATOR_CONFIG_H

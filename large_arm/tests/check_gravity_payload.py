@@ -102,7 +102,7 @@ def main():
         worst = max(worst, error)
         assert error < 0.0002, (index, a, e, error)
     print(f"PASS empty/2kg models: {len(poses)} poses each, all six axes; max error={worst:.8f} N.m")
-    print("PASS default empty, per-axis tuning isolation, original mass retained, invalid payload rejected; no hardware accessed")
+    print("PASS default 2kg, per-axis tuning isolation, original mass retained, invalid payload rejected; no hardware accessed")
 
 
 if __name__ == "__main__":

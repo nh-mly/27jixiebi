@@ -32,6 +32,7 @@ static TickType_t s_last_cmd_tick;
 static int s_detect_cnt;
 static uint8_t s_offline_cnt[MANIP_MOTOR_NUM];
 static uint8_t s_u7_active;
+static uint8_t s_auto_follow_active;
 static uint32_t s_u7_axis_mask;
 static uint32_t s_last_u7_cmd_count;
 static uint32_t s_payload_debug_rx_ms;
@@ -188,6 +189,11 @@ static void safety_check(uint8_t online)
         g_safety_latched = 0U;
         s_safety_grace = 20U; /* 约 200 ms，等驱动器状态刷新 */
         s_command_active = 0U;
+        if (s_auto_follow_active != 0U)
+        {
+            g_gravity_mode = MANIP_GRAVITY_MODE;
+            s_auto_follow_active = 0U;
+        }
         reset_filters_to_feedback();
 
         /* 显式复位时清一次驱动器错误；周期性自动清错已禁止。 */
@@ -407,6 +413,35 @@ static void motor_recovery(void)
     }
 }
 
+/* 只在已验证的新鲜关节目标存在时开启位置环；保留故障处置的优先级。 */
+static void update_follow_mode(uint8_t online)
+{
+#if MANIP_FREE_START_TELEOP
+    if (g_safety_latched || g_gravity_abort || s_safety_grace)
+        return;
+
+    /* 尊重调试器手动选择的其他模式，不自动从LOCK/HOLD/OFF切换。 */
+    if (s_auto_follow_active && g_gravity_mode != 3U)
+        s_auto_follow_active = 0U;
+
+    if (online && s_filters_ready && s_command_active && !s_auto_zero_active)
+    {
+        if (g_gravity_mode == 1U)
+        {
+            g_gravity_mode = 3U;
+            s_auto_follow_active = 1U;
+        }
+    }
+    else if (s_auto_follow_active)
+    {
+        g_gravity_mode = 1U;
+        s_auto_follow_active = 0U;
+    }
+#else
+    (void)online;
+#endif
+}
+
 static void send_outputs(void)
 {
     float t_ff[MANIP_ARM_JOINT_NUM] = {0.0f};
@@ -613,10 +648,11 @@ void ManipulatorInit(void)
     s_motors[MANIP_GRIPPER_INDEX] = DMMotorInit(&gripper_config);
 
     CC_Init(&huart1);
-    /* 模式由 MANIP_GRAVITY_MODE 决定：0=纯 MIT 位置；3=位置控制 + 重力前馈 */
+    /* 上电FREE+默认2kg；只有有效关节目标才能由update_follow_mode开启位置环。 */
     g_gravity_mode = MANIP_GRAVITY_MODE;
     g_gravity_active = 0U;
-    g_payload_profile = 0U;
+    g_payload_profile = GRAVITY_PAYLOAD_DEFAULT_PROFILE;
+    s_auto_follow_active = 0U;
     g_payload_debug_axis = 0xFFU;
     Uart7CmdRxInit();
     ArmTelemetryInit();
@@ -798,7 +834,7 @@ void ManipulatorTask(void const *argument)
                     s_last_cmd_tick = now;
             }
 
-            /* 指令超时：停止追新目标，保持在当前反馈位置 */
+            /* 指令超时：停止追目标、丢弃旧参考；自动跟随由下方切回FREE。 */
             if ((s_command_active != 0U) && (s_auto_zero_active == 0U) &&
                 ((now - s_last_cmd_tick) > pdMS_TO_TICKS(MANIP_CMD_TIMEOUT_MS)))
             {
@@ -823,6 +859,7 @@ void ManipulatorTask(void const *argument)
             }
         }
 
+        update_follow_mode(online);
         send_outputs();
         send_telemetry();
 

@@ -6,13 +6,13 @@
 /* 调参只看下面这一段。
  * 所有六个数的数组，顺序都是：J0、J1、J2、J3、J4、J5（CAN0～CAN5），不含夹爪。
  * J1对应第二个数，J2对应第三个数。角度单位rad，1rad约57.3度。
- * 当前使用模式3；标注其他模式专用的参数，不影响当前正常跟随。
+ * 当前上电FREE+2kg，收到有效目标才进入模式3；负载参数见gravity_payload_urdf.c。
  * 源码改值需要重新编译烧录；调试器临时改值，重启后恢复源码值。
  */
 
 /* 控制模式：0=位置控制，不加重力；1=自由补偿；2=固定位置保持；3=位置跟随+重力补偿；4=移动后停在哪就保持在哪。
- * 启动模式还由 manipulator_config.h 的 MANIP_GRAVITY_MODE 设置，当前为3。 */
-volatile uint8_t  g_gravity_mode = 3;
+ * 启动模式还由 manipulator_config.h 的 MANIP_GRAVITY_MODE 设置，当前为1。 */
+volatile uint8_t  g_gravity_mode = 1;
 volatile uint8_t  g_gravity_active = 1;
 /* 参与重力补偿的轴：0x3F=全部六轴。它不是跟随选轴开关，通常保持原值。 */
 volatile uint32_t g_gravity_mask = 0x3FU;
@@ -668,7 +668,11 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
 
     if (s_shutdown == 0U && mode != s_last_mode)
     {
-        s_ramp = 0.0f;
+        /* FREE与位置跟随共享同一负载重力项；切换时保留升力进度，
+         * 避免收到目标/150ms超时后把已建立的补偿突然降为0再升力。 */
+        if (!((mode == 1U && s_last_mode == 3U) ||
+              (mode == 3U && s_last_mode == 1U)))
+            s_ramp = 0.0f;
         s_last_mode = mode;
         s_brake_elapsed = 0.0f;
         s_settle = 0.0f;

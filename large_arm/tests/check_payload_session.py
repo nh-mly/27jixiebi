@@ -56,7 +56,8 @@ static void request(uint8_t op,uint8_t prof,uint8_t joint) {
 int main(void) {
  for(unsigned i=0;i<6;++i){s_motors[i]=&motors[i];motors[i].measure.position=-(float)i;}
  g_gravity_mode=3;
- assert(g_payload_profile==0);
+ assert(g_payload_profile==1 && GravityPayload_ExtraMass()==2.0f);
+ request(1,0,0);assert(reply[0]==0 && g_payload_profile==0);
  request(3,0,1);assert(reply[0]==2 && g_payload_debug_axis==255);
  request(1,1,0);assert(reply[0]==0 && g_payload_profile==1);
  s_command_active=1;request(1,0,0);assert(reply[0]==2 && g_payload_profile==1);s_command_active=0;
