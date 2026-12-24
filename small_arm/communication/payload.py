@@ -7,11 +7,11 @@ from communication.crc import crc8, crc16
 
 PROFILES = {"empty": 0, "2kg": 1}
 FIELDS = ("scale", "limit", "damping", "friction_c", "friction_v", "deadband")
-GET, SELECT, SET, FREE, HOLD, SAMPLE = range(6)
+GET, SELECT, SET, FREE, HOLD, SAMPLE, SWITCH = range(7)
 
 
 def frame(sequence, operation, profile, joint=0, values=(0,)*6, direction=1):
-    if profile not in PROFILES or not 0 <= joint < 6 or operation not in range(6):
+    if profile not in PROFILES or not 0 <= joint < 6 or operation not in range(7):
         raise ValueError("invalid payload operation/profile/joint")
     if len(values) != 6 or not all(math.isfinite(v) for v in values) or direction not in (-1, 1):
         raise ValueError("invalid payload values/direction")

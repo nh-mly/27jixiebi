@@ -11,10 +11,10 @@ import time
 
 from communication.daplink_serial import HorcoStream, frame_0302, select_port
 from communication.protocol import FeedbackDecoder
-from communication.payload import PayloadClient, PROFILES
+from communication.payload import PayloadClient, PROFILES, ReplyDecoder, frame as payload_frame, SWITCH
 from communication.gripper import GripperKeyboard, RELEASE, buttons as gripper_buttons
 from communication.teleop_master import (MAGIC_BUTTON, MAX_BIG_AGE,
-                                         MAX_SMALL_AGE, ROOT, pump_big)
+                                         MAX_SMALL_AGE, ROOT)
 
 
 class GravityTeleop:
@@ -27,6 +27,7 @@ class GravityTeleop:
         if payload not in PROFILES:
             raise ValueError("payload must be empty or 2kg")
         self.payload = payload
+        self.payload_confirmed = False
         self.boot_id = None
         self.gripper_keyboard, self.gripper_only = gripper_keyboard, gripper_only
         if gripper_only and (not gripper_keyboard or joints):
@@ -34,6 +35,11 @@ class GravityTeleop:
         self.keyboard = None
         self.mask = sum(1 << joint for joint in self.joints)
         self.decoder = FeedbackDecoder()
+        self.payload_decoder = ReplyDecoder()
+        self.payload_switch = None
+        self.payload_handoff = None
+        self.payload_sequence = 127
+        self.resume_after = None
         self.stream = self.thread = None
         self.latest_big = None
         self.big_time = 0.0
@@ -61,6 +67,7 @@ class GravityTeleop:
         self._check_big(time.monotonic())
         if self.send and self.joints:
             PayloadClient(self.stream, self.payload, self._receive_data).select()
+            self.payload_confirmed = True
             print(f"PAYLOAD 已确认：{self.payload}", flush=True)
         elif not self.gripper_only:
             print(f"PAYLOAD 预览选择：{self.payload}（不写入大臂）", flush=True)
@@ -70,7 +77,7 @@ class GravityTeleop:
               + ("仅控制夹爪，不读取小臂 CAN。" if self.gripper_only else
                  "等待小臂升力完成后记录两臂起点；大臂沿用关节软限位及现有保护。"), flush=True)
         if self.keyboard is not None:
-            print("GRIPPER 位置控制：O 打开、C 闭合，达到各自板端反馈力矩阈值后保持（默认均0.1N·m）；空格保持当前位置、Ctrl+C 释放后退出。\n"
+            print("键盘：E 切空载、L 切2kg；O 打开、C 闭合，达到各自板端力矩阈值后保持；空格保持夹爪、Ctrl+C 释放后退出。\n"
                   "GRIPPER 请求：保持当前位置" + ("（预览，不发送）" if not self.send else ""), flush=True)
         self.thread = threading.Thread(target=self._run, name="gravity-teleop", daemon=True)
         self.thread.start()
@@ -83,14 +90,55 @@ class GravityTeleop:
             self._sample = pose, captured_at
 
     def _receive(self):
-        latest, when = pump_big(self.stream, self.decoder)
-        if latest is not None:
-            self.latest_big, self.big_time = latest, when
+        while True:
+            data = self.stream.read_available()
+            if not data:
+                break
+            self._receive_data(data)
 
     def _receive_data(self, data):
         now = time.monotonic()
         for message in self.decoder.feed(data, now):
             self.latest_big, self.big_time = message, now
+        for reply in self.payload_decoder.feed(data):
+            pending = self.payload_switch or self.payload_handoff
+            if pending is None or reply["seq"] != pending["seq"] or reply["joint"] != 0 or reply["sample"]:
+                continue
+            if reply["status"] not in (0, 4) or reply["profile"] != PROFILES[pending["profile"]]:
+                raise OSError(f"负载切换被板端拒绝，status={reply['status']}；未恢复跟随")
+            if reply["status"] == 0 and self.payload_switch is not None:
+                self.payload = pending["profile"]
+                self.payload_confirmed = True
+                self.payload_handoff = pending
+                self.payload_switch = None
+                self.resume_after = now
+                print(f"PAYLOAD 已确认：{self.payload}；等待新遥测后沿用原跟随起点，夹爪动作保持", flush=True)
+
+    def _request_payload(self, profile, now):
+        if profile == self.payload and (self.payload_confirmed or not self.send):
+            print(f"PAYLOAD 已是{profile}，保持原跟随起点", flush=True)
+            return
+        if not self.send:
+            self.payload = profile
+            print(f"PAYLOAD 预览：{profile}（未写入大臂）", flush=True)
+            return
+        self.payload_sequence = (self.payload_sequence + 1) & 255
+        self.payload_switch = dict(profile=profile, seq=self.payload_sequence, started=now, next_poll=now)
+        print(f"PAYLOAD 切换中：{self.payload} -> {profile}；暂停跟随，夹爪继续", flush=True)
+
+    def _poll_payload(self, now):
+        # Keep the board's switch hold alive until a fresh pose and the first
+        # resumed command are sent. Completion ACK alone is not the handoff.
+        pending = self.payload_switch or self.payload_handoff
+        if pending is None:
+            return
+        if now - pending["started"] > 2.0:
+            raise OSError("负载切换回执超时，未恢复跟随")
+        if now >= pending["next_poll"]:
+            packet = payload_frame(pending["seq"], SWITCH, pending["profile"])
+            if self.stream.write(packet) != len(packet):
+                raise OSError("负载切换帧写入不完整")
+            pending["next_poll"] = now + .05
 
     def _check_big(self, now):
         if self.boot_id is not None and self.latest_big is not None and self.latest_big.boot_id != self.boot_id:
@@ -126,19 +174,33 @@ class GravityTeleop:
             small, captured_at = sample
             if now - captured_at > MAX_SMALL_AGE:
                 raise OSError("小臂反馈超过 0.20 秒，已停止发送")
+        if self.keyboard is not None:
+            self.keyboard.poll()
+            if (self.keyboard.payload_request is not None and
+                    self.payload_switch is None and self.payload_handoff is None):
+                profile, self.keyboard.payload_request = self.keyboard.payload_request, None
+                self._request_payload(profile, now)
+        self._poll_payload(now)
+        paused = self.payload_switch is not None or (
+            self.resume_after is not None and self.big_time <= self.resume_after)
+        if not paused:
+            self.resume_after = None
+        if not self.gripper_only and not paused:
             if self.small_start is None:
                 self.small_start, self.big_start = small, tuple(actual)
                 print("TELEOP START: " + " ".join(
                     f"CAN{i} small={small[i]:+.4f} big={actual[i]:+.4f}" for i in self.joints), flush=True)
             mapped = [self.big_start[i] + self.mapping.sign[i] * (small[i] - self.small_start[i])
                       for i in range(6)]
-        if self.keyboard is not None:
-            self.keyboard.poll()
         if self.send and now >= self.next_send and not self._stop.is_set():
             target = list(actual)
-            for joint in self.joints:
-                target[joint] = mapped[joint]
-            self._write(target, self.mask, self.keyboard.action if self.keyboard is not None else None)
+            if not paused:
+                for joint in self.joints:
+                    target[joint] = mapped[joint]
+            self._write(target, 0 if paused else self.mask,
+                        self.keyboard.action if self.keyboard is not None else None)
+            if not paused:
+                self.payload_handoff = None
             # Keep the original schedule despite wake-up jitter. Skip missed
             # slots after a slow write instead of sending a catch-up burst.
             period = 1.0 / self.rate
@@ -146,7 +208,7 @@ class GravityTeleop:
             finished = time.monotonic()
             if self.next_send <= finished:
                 self.next_send += (math.floor((finished - self.next_send) / period) + 1) * period
-        if not self.gripper_only and now >= self.next_print:
+        if not self.gripper_only and not paused and now >= self.next_print:
             print("TELEOP: " + " | ".join(
                 f"CAN{i} 小臂={small[i]:+.4f} 目标={mapped[i]:+.4f} 大臂={actual[i]:+.4f}"
                 for i in self.joints), flush=True)
@@ -182,4 +244,4 @@ class GravityTeleop:
         if self.stream is not None:
             self.stream.close()
             self.stream = None
-            print(f"TELEOP CLOSED: sent={self.sent}；大臂沿用固件 150ms 超时保持。", flush=True)
+            print(f"TELEOP CLOSED: sent={self.sent}；大臂目标超过150ms未更新后，自动跟随返回FREE补偿；故障处理优先。", flush=True)

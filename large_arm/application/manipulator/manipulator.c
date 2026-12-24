@@ -36,6 +36,9 @@ static uint8_t s_auto_follow_active;
 static uint32_t s_u7_axis_mask;
 static uint32_t s_last_u7_cmd_count;
 static uint32_t s_payload_debug_rx_ms;
+static uint8_t s_payload_switch_hold;
+static uint32_t s_payload_resume_mask;
+static uint32_t s_payload_switch_rx_ms;
 
 /* 安全层故障锁存：只有显式写 g_safety_reset 才清除 */
 volatile uint32_t g_safety_fault = 0U;
@@ -115,6 +118,13 @@ static void payload_debug_stop(void)
 static void process_payload_command(uint8_t online)
 {
     const uint32_t now_ms = HAL_GetTick();
+    if (s_payload_switch_hold &&
+        ((uint32_t)(now_ms - s_payload_switch_rx_ms) > MANIP_CMD_TIMEOUT_MS ||
+         !online || g_safety_latched || g_gravity_abort))
+    {
+        s_payload_switch_hold = 0U;
+        s_payload_resume_mask = 0U;
+    }
     if (g_payload_debug_axis < MANIP_ARM_JOINT_NUM &&
         ((uint32_t)(now_ms - s_payload_debug_rx_ms) > MANIP_CMD_TIMEOUT_MS ||
          !online || g_safety_latched || g_gravity_abort))
@@ -124,11 +134,41 @@ static void process_payload_command(uint8_t online)
     if (!Uart7PayloadTake(&seq, v, b)) return;
     const uint8_t op = b[0], axis = b[2];
     uint8_t status = 0U;
-    if (b[5] != 0xB2U || b[4] != 0U || b[1] > 1U || axis >= MANIP_ARM_JOINT_NUM || op > 5U)
+    if (b[5] != 0xB2U || b[4] != 0U || b[1] > 1U || axis >= MANIP_ARM_JOINT_NUM || op > 6U)
         status = 1U;
+    else if (op == 6U)
+    {
+        /* SWITCH is idempotent: the same request polls progress and refreshes hold. */
+        if (!online || !s_filters_ready || g_safety_latched || g_gravity_abort || s_safety_grace ||
+            g_payload_debug_axis < MANIP_ARM_JOINT_NUM ||
+            (g_gravity_mode != 1U && g_gravity_mode != 3U))
+            status = 2U;
+        else if (b[1] != g_payload_profile && g_payload_switching)
+            status = 2U;
+        else
+        {
+            if (b[1] != g_payload_profile)
+            {
+                /* 只保留仍有效的原跟随轴；首次启动/超时/故障不能借切换放行。 */
+                if (!s_payload_switch_hold)
+                    s_payload_resume_mask = (s_command_active && !s_auto_zero_active &&
+                        g_gravity_mode == 3U &&
+                        (xTaskGetTickCount() - s_last_cmd_tick) <= pdMS_TO_TICKS(MANIP_CMD_TIMEOUT_MS)) ?
+                        (s_u7_active ? s_u7_axis_mask : 0x3FU) : 0U;
+                reset_filters_to_feedback();
+                s_command_active = 0U;
+                s_auto_zero_active = 0U;
+                s_payload_switch_hold = 1U;
+                GravityControl_BeginPayloadSwitch(b[1]);
+            }
+            s_payload_switch_rx_ms = now_ms;
+            status = g_payload_switching ? 4U : 0U;
+        }
+    }
     else if (op == 1U)
     {
-        if (b[1] != g_payload_profile && (s_command_active || g_payload_debug_axis < MANIP_ARM_JOINT_NUM))
+        if (g_payload_switching || s_payload_switch_hold ||
+            (b[1] != g_payload_profile && (s_command_active || g_payload_debug_axis < MANIP_ARM_JOINT_NUM)))
             status = 2U;
         else
             g_payload_profile = b[1];
@@ -137,12 +177,14 @@ static void process_payload_command(uint8_t online)
         status = 3U;
     else if (op == 2U)
     {
-        if (g_payload_profile != 1U || !GravityPayload_Set(axis, v, (int8_t)b[3])) status = 1U;
+        if (g_payload_switching || s_payload_switch_hold) status = 2U;
+        else if (g_payload_profile != 1U || !GravityPayload_Set(axis, v, (int8_t)b[3])) status = 1U;
     }
     else if (op == 3U)
     {
         if (!online || !s_filters_ready || g_safety_latched || g_gravity_abort || s_safety_grace ||
-            g_gravity_mode != 3U || s_command_active || g_payload_profile != 1U)
+            g_gravity_mode != 3U || s_command_active || g_payload_profile != 1U ||
+            g_payload_switching || s_payload_switch_hold)
             status = 2U;
         else
         {
@@ -189,6 +231,8 @@ static void safety_check(uint8_t online)
         g_safety_latched = 0U;
         s_safety_grace = 20U; /* 约 200 ms，等驱动器状态刷新 */
         s_command_active = 0U;
+        s_payload_switch_hold = 0U;
+        s_payload_resume_mask = 0U;
         if (s_auto_follow_active != 0U)
         {
             g_gravity_mode = MANIP_GRAVITY_MODE;
@@ -283,9 +327,32 @@ static uint8_t feedback_online(void)
     return 1U;
 }
 
+/* 首次启动检查软限位；有效负载切换只续接原会话中已经跟随的轴。 */
+static uint8_t follow_start_allowed(uint32_t mask)
+{
+    if (s_command_active && g_gravity_mode == 3U)
+        return 1U;
+    for (uint8_t i = 0U; i < MANIP_ARM_JOINT_NUM; ++i)
+    {
+        if (!(mask & (1UL << i)) || !kManipJointParams[i].active)
+            continue;
+        if (!valid_motor_position(s_motors[i]))
+            return 0U;
+        if (s_payload_switch_hold && g_gravity_mode == 3U &&
+            (s_payload_resume_mask & (1UL << i)))
+            continue;
+        if (s_motors[i]->measure.position < kManipJointParams[i].q_min ||
+            s_motors[i]->measure.position > kManipJointParams[i].q_max)
+            return 0U;
+    }
+    return 1U;
+}
+
 /* 把指令载荷转换到关节约定/软限位；任一活动轴非法则整组拒绝 */
 static uint8_t convert_command(const CC_Cmd_s *cmd, float out[MANIP_ARM_JOINT_NUM])
 {
+    if (!follow_start_allowed(0x3FU))
+        return 0U;
     for (uint8_t i = 0U; i < MANIP_ARM_JOINT_NUM; i++)
     {
         out[i] = 0.0f;
@@ -332,6 +399,8 @@ static void u7_end_follow(void)
 static uint8_t load_u7_command(uint32_t axis_mask, float out[MANIP_ARM_JOINT_NUM])
 {
     if (axis_mask == 0U || (axis_mask & ~MANIP_U7_ALLOWED_AXIS_MASK) != 0U)
+        return 0U;
+    if (!follow_start_allowed(axis_mask))
         return 0U;
 
     for (uint8_t i = 0U; i < MANIP_ARM_JOINT_NUM; i++)
@@ -424,7 +493,7 @@ static void update_follow_mode(uint8_t online)
     if (s_auto_follow_active && g_gravity_mode != 3U)
         s_auto_follow_active = 0U;
 
-    if (online && s_filters_ready && s_command_active && !s_auto_zero_active)
+    if (online && s_filters_ready && (s_command_active || s_payload_switch_hold) && !s_auto_zero_active)
     {
         if (g_gravity_mode == 1U)
         {
@@ -703,6 +772,8 @@ void ManipulatorTask(void const *argument)
         safety_check(online);
         Uart7CmdRxService();
         process_payload_command(online);
+        if (g_payload_switching || s_payload_switch_hold)
+            s_last_cmd_seq = seq; /* 丢弃切换期间缓存的USART1旧目标。 */
 
         if (online == 0U)
         {
@@ -743,7 +814,7 @@ void ManipulatorTask(void const *argument)
                 u7_end_follow();
                 s_last_u7_cmd_count = g_u7_cmd_valid_count;
             }
-            else if (seq != s_last_cmd_seq)
+            else if (seq != s_last_cmd_seq && !g_payload_switching && !s_payload_switch_hold)
             {
                 float command[MANIP_ARM_JOINT_NUM];
                 s_auto_zero_active = 0U; // 新指令接管，不再追自动回零目标
@@ -782,7 +853,9 @@ void ManipulatorTask(void const *argument)
                     (void)GripperControl_Accept(&s_gripper, buttons, HAL_GetTick());
                     /* mask=0 is a gripper-only frame. Do not touch joint targets,
                      * joint filters or the joint-command timeout. */
-                    if (axis_mask != 0U)
+                    if (axis_mask != 0U && !g_payload_switching &&
+                        (!s_payload_switch_hold ||
+                         (buttons[2] == 0xB2U && buttons[3] == g_payload_profile)))
                     {
                         s_auto_zero_active = 0U;
                         if (((buttons[2] == 0xB2U && buttons[3] == g_payload_profile) ||
@@ -790,8 +863,11 @@ void ManipulatorTask(void const *argument)
                             load_u7_command(axis_mask, command) != 0U)
                         {
                             payload_debug_stop();
-                            if (s_command_active == 0U || s_u7_active == 0U)
+                            if (!s_payload_switch_hold &&
+                                (s_command_active == 0U || s_u7_active == 0U))
                                 reset_filters_to_feedback();
+                            s_payload_switch_hold = 0U;
+                            s_payload_resume_mask = 0U;
                             memcpy(s_target, command, sizeof(s_target));
                             s_u7_active = 1U;
                             s_u7_axis_mask = axis_mask;
@@ -800,6 +876,8 @@ void ManipulatorTask(void const *argument)
                         }
                         else
                         {
+                            s_payload_switch_hold = 0U;
+                            s_payload_resume_mask = 0U;
                             s_command_active = 0U;
                             u7_end_follow();
                             reset_filters_to_feedback();

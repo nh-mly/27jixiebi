@@ -68,6 +68,18 @@ void ArmTelemetryPoll(uint32_t now_ms, const float actual_rad[6],
     Uart7CmdRxService();
     if (huart7.gState != HAL_UART_STATE_READY)
         return;
+    /* 角度帧到期优先发送，避免连续CMD7_OK/负载回执饿死20Hz遥测。 */
+    if (s_ready && actual_rad != 0 &&
+        (!s_sent_once || (uint32_t)(now_ms - s_last_ms) >= TELEMETRY_PERIOD_MS))
+    {
+        arm_link_feedback(&s_link, now_ms, actual_rad, valid_mask, fault_code, s_frame);
+        if (HAL_UART_Transmit_IT(&huart7, s_frame, ARM_LINK_FRAME_SIZE) == HAL_OK)
+        {
+            s_last_ms = now_ms;
+            s_sent_once = 1U;
+        }
+        return;
+    }
     if (Uart7PayloadTransmit())
         return;
 
@@ -84,15 +96,4 @@ void ArmTelemetryPoll(uint32_t now_ms, const float actual_rad[6],
             return;
     }
 
-    if (!s_ready || actual_rad == 0)
-        return;
-    if (s_sent_once && (uint32_t)(now_ms - s_last_ms) < TELEMETRY_PERIOD_MS)
-        return;
-
-    arm_link_feedback(&s_link, now_ms, actual_rad, valid_mask, fault_code, s_frame);
-    if (HAL_UART_Transmit_IT(&huart7, s_frame, ARM_LINK_FRAME_SIZE) == HAL_OK)
-    {
-        s_last_ms = now_ms;
-        s_sent_once = 1U;
-    }
 }

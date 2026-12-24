@@ -1,4 +1,4 @@
-"""Keyboard-only UART7 position gripper: O open, C close; feedback torque stops and holds. Space hold."""
+"""UART7 keyboard: E empty/L 2kg, O open/C close, Space gripper hold; board torque stops apply."""
 import argparse
 import math
 import sys

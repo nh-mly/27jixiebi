@@ -7,6 +7,10 @@
 #define GRAVITY_PAYLOAD_DEFAULT_PROFILE 0U
 
 extern volatile uint8_t g_payload_profile;
+/* 运行中负载切换：平滑过渡的是重力前馈，保持夹爪状态。 */
+extern volatile uint8_t g_payload_switching;
+extern volatile float g_payload_switch_s;
+void GravityControl_BeginPayloadSwitch(uint8_t profile);
 extern volatile float g_payload_mass_kg;
 extern volatile float g_payload_scale[GRAVITY_DOF];
 extern volatile float g_payload_limit[GRAVITY_DOF];

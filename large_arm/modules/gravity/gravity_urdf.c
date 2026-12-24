@@ -347,6 +347,19 @@ static float   s_hold_target[GRAVITY_DOF];
 static float   s_brake_elapsed = 0.0f;
 static float   s_settle = 0.0f;
 static uint8_t s_brake_done = 0U;
+volatile uint8_t g_payload_switching = 0U;
+volatile float g_payload_switch_s = 0.5f;
+static float s_payload_switch_progress = 1.0f;
+static float s_payload_switch_from[GRAVITY_DOF];
+
+void GravityControl_BeginPayloadSwitch(uint8_t profile)
+{
+    for (uint8_t i = 0U; i < GRAVITY_DOF; ++i)
+        s_payload_switch_from[i] = g_gravity_gravity_term[i];
+    g_payload_profile = profile;
+    s_payload_switch_progress = 0.0f;
+    g_payload_switching = 1U;
+}
 
 static void clear_debug_terms(void)
 {
@@ -365,6 +378,8 @@ static void clear_debug_terms(void)
 
 static uint8_t params_valid(void)
 {
+    if (!isfinite(g_payload_switch_s) || g_payload_switch_s <= 0.0f)
+        return 0U;
     if (!GravityPayload_Valid())
         return 0U;
     if (!isfinite(g_gravity_gain) || g_gravity_gain < 0.0f)
@@ -567,6 +582,8 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
 
     if (g_gravity_reset != 0U)
     {
+        g_payload_switching = 0U;
+        s_payload_switch_progress = 1.0f;
         g_gravity_reset = 0U;
         g_gravity_abort = 0U;
         g_gravity_fault = 0U;
@@ -825,14 +842,24 @@ void GravityControl_Update(const float encoder[GRAVITY_DOF],
         return;
     }
 
+    if (g_payload_switching)
+    {
+        s_payload_switch_progress = fminf(1.0f, s_payload_switch_progress + dt / g_payload_switch_s);
+        if (s_payload_switch_progress >= 1.0f)
+            g_payload_switching = 0U;
+    }
+
     for (uint8_t i = 0U; i < GRAVITY_DOF; i++)
     {
         if ((g_gravity_mask & (1UL << i)) == 0U)
             continue;
 
-        const float gravity = hold[i] * (float)kPositionSign[i] *
+        float gravity = hold[i] * (float)kPositionSign[i] *
                               g_gravity_gain * GravityPayload_Scale(i) *
                               (float)GravityPayload_Direction(i) * s_ramp;
+        if (g_payload_switching)
+            gravity = s_payload_switch_from[i] * (1.0f - s_payload_switch_progress) +
+                      gravity * s_payload_switch_progress;
         float damping = 0.0f;
         float friction = 0.0f;
         float position = 0.0f;

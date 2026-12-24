@@ -67,7 +67,7 @@ static const ManipJointParam_t kManipJointParams[MANIP_ARM_JOINT_NUM] = {
     // CAN ID 2: DM10010
     {
         .model = DM_MOTOR_10010, .can_id = 2, .sign = 1, .active = 1,
-        .q_min = -1.1637f, .q_max = 0.0f, .kp = 88.0f, .kd = 3.8f,
+        .q_min = -1.1737f, .q_max = 0.0f, .kp = 88.0f, .kd = 3.8f,
         .omega = 6.0f, .max_vel = 0.8f,
         .ff_a = 0.0f, .ff_phi = 0.0f, .ff_b = 0.0f, .ff_psi = 0.0f,
     },

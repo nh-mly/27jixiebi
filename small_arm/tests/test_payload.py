@@ -9,7 +9,10 @@ from unittest.mock import Mock, patch
 from can.gravity_comp import parse_args
 from communication.crc import crc8, crc16
 from communication.gravity_teleop import GravityTeleop
-from communication.payload import frame, PayloadClient, ReplyDecoder, SELECT, SET, GET
+from communication.payload import frame, PayloadClient, ReplyDecoder, SELECT, SET, GET, SWITCH
+from communication.gripper import GripperKeyboard, CLOSE, OPEN
+from tests.test_gripper import Console
+from tests.test_gravity_teleop import Stream
 from communication.payload_debug import parse_args as debug_args
 from communication.payload_debug import main as debug_main
 from communication.protocol import FeedbackDecoder
@@ -28,6 +31,165 @@ def response(seq=1, status=0, profile=1, axis=1, marker=0xB2):
 
 
 class PayloadTests(unittest.TestCase):
+    def test_payload_keys_leave_gripper_action_unchanged(self):
+        console = Console()
+        keyboard = GripperKeyboard(console)
+        with contextlib.redirect_stdout(io.StringIO()):
+            console.keys = ["C", "E"]
+            keyboard.poll()
+            self.assertEqual(keyboard.action, CLOSE)
+            self.assertEqual(keyboard.payload_request, "empty")
+            console.keys = ["L"]
+            keyboard.poll()
+            self.assertEqual(keyboard.action, CLOSE)
+            self.assertEqual(keyboard.payload_request, "2kg")
+
+    def test_live_switch_keeps_follow_origin_gripper_and_waits_for_new_pose(self):
+        clock, stream, console = Clock(), Stream(), Console()
+        session = GravityTeleop(JointMap(), (1,), send=True, payload="2kg", gripper_keyboard=True)
+        session.stream, session.keyboard = stream, GripperKeyboard(console)
+        with patch.object(time, "monotonic", clock.monotonic), contextlib.redirect_stdout(io.StringIO()):
+            def tick(now, pose=0, reply=None, telemetry=True):
+                clock.now = now
+                if telemetry:
+                    stream.pending.append(FEEDBACK)
+                if reply:
+                    stream.pending.append(reply)
+                session.update(dict(encoder_rad=[pose]*6, ages_s=[.001]*6))
+                session._tick()
+            console.keys=["C"]
+            tick(0)
+            original_small, original_big = session.small_start, session.big_start
+            console.keys=["E"]
+            tick(.05)
+            seq=session.payload_switch["seq"]
+            self.assertEqual(session.payload,"2kg")
+            switch_packets=[p for p in stream.writes if p[5:7]==b"\x03\x03"]
+            self.assertEqual(switch_packets[-1][31:33],bytes([SWITCH,0]))
+            self.assertEqual(stream.writes[-1][31],CLOSE)
+            self.assertEqual(stream.writes[-1][35],0) # no arm motion while switching
+            tick(.10,pose=1,reply=response(seq=seq,status=4,profile=0,axis=0))
+            self.assertEqual(session.payload,"2kg")
+            self.assertEqual(stream.writes[-1][35],0)
+            # A stale sequence and an unrelated joint cannot confirm this switch.
+            tick(.15,pose=2,reply=response(seq=(seq+1)%256,profile=0,axis=0))
+            self.assertIsNotNone(session.payload_switch)
+            tick(.20,pose=3,reply=response(seq=seq,profile=0,axis=0))
+            self.assertEqual(session.payload,"empty")
+            self.assertEqual(stream.writes[-1][35],0) # completion alone is insufficient
+            tick(.25,pose=4)
+            packet=stream.writes[-1]
+            actual=session.latest_big.feedback.actual_rad
+            self.assertIs(session.small_start, original_small)
+            self.assertIs(session.big_start, original_big)
+            self.assertAlmostEqual(struct.unpack_from("<6f",packet,7)[1],original_big[1]+4,places=6)
+            self.assertIsNone(session.payload_handoff)
+            self.assertEqual(packet[31],CLOSE)
+            self.assertEqual(packet[33:37],bytes([0xB2,0,2,0xA5]))
+            tick(.30,pose=4.1)
+            self.assertAlmostEqual(struct.unpack_from("<6f",stream.writes[-1],7)[1],actual[1]+4.1,places=6)
+            # Reverse switch: an OPEN request during transition remains an OPEN.
+            console.keys=["L","O"]
+            tick(.35,pose=4.1)
+            self.assertEqual(session.payload_switch["profile"],"2kg")
+            self.assertEqual(stream.writes[-1][31],OPEN)
+            self.assertEqual(stream.writes[-1][35],0)
+            reverse_seq=session.payload_switch["seq"]
+            tick(.85,pose=4.1,reply=response(seq=reverse_seq,profile=1,axis=0))
+            tick(.90,pose=4.1)
+            self.assertIs(session.small_start, original_small)
+            self.assertIs(session.big_start, original_big)
+            self.assertAlmostEqual(struct.unpack_from("<6f",stream.writes[-1],7)[1],actual[1]+4.1,places=6)
+
+    def test_handoff_polls_until_fresh_telemetry_and_does_not_recapture_drift(self):
+        clock, stream = Clock(), Stream()
+        session = GravityTeleop(JointMap(), (1,), send=True, payload="empty")
+        session.stream = stream
+        with patch.object(time,"monotonic",clock.monotonic),contextlib.redirect_stdout(io.StringIO()):
+            def tick(now, feedback=None):
+                clock.now=now
+                if feedback is not None:
+                    stream.pending.append(feedback)
+                session.update(dict(encoder_rad=[.25]*6,ages_s=[.001]*6))
+                session._tick()
+            tick(0)
+            original_small,original_big=session.small_start,session.big_start
+            session._request_payload("2kg",.01)
+            tick(.01)
+            seq=session.payload_switch["seq"]
+            clock.now=.51
+            session._receive_data(FEEDBACK+response(seq=seq,profile=1,axis=0))
+            # Telemetry received alongside the ACK is not newer than the ACK
+            # and cannot resume arm targets.
+            for now in (.52,.58,.64,.70):
+                tick(now)
+                self.assertEqual(stream.writes[-1][35],0)
+                self.assertIsNotNone(session.payload_handoff)
+            polls=[p for p in stream.writes if p[5:7]==b"\x03\x03"]
+            self.assertGreaterEqual(len(polls),4)
+            clock.now=.71
+            session._receive_data(response(seq=seq,profile=1,axis=0))
+            self.assertEqual(session.resume_after,.51) # repeated ACK cannot restart waiting
+            drift=bytearray(FEEDBACK)
+            struct.pack_into("<f",drift,24+4,original_big[1]+.3)
+            drift[-2:]=crc16(drift[:-2]).to_bytes(2,"little")
+            tick(.72,bytes(drift))
+            self.assertIsNone(session.payload_handoff)
+            self.assertIs(session.small_start,original_small)
+            self.assertIs(session.big_start,original_big)
+            self.assertAlmostEqual(struct.unpack_from("<6f",stream.writes[-1],7)[1],original_big[1])
+
+    def test_same_confirmed_profile_does_not_pause_reset_or_send_switch(self):
+        clock,stream,console=Clock(),Stream(),Console()
+        session=GravityTeleop(JointMap(),(1,),send=True,payload="2kg",gripper_keyboard=True)
+        session.stream,session.keyboard=stream,GripperKeyboard(console)
+        session.payload_confirmed=True
+        with patch.object(time,"monotonic",clock.monotonic),contextlib.redirect_stdout(io.StringIO()):
+            session.update(dict(encoder_rad=[0]*6,ages_s=[.001]*6))
+            session._tick()
+            original_small,original_big=session.small_start,session.big_start
+            clock.now=.05
+            stream.pending.append(FEEDBACK)
+            console.keys=["L","C"]
+            session.update(dict(encoder_rad=[.2]*6,ages_s=[.001]*6))
+            session._tick()
+            self.assertIsNone(session.payload_switch)
+            self.assertIsNone(session.resume_after)
+            self.assertIs(session.small_start,original_small)
+            self.assertIs(session.big_start,original_big)
+            self.assertTrue(all(p[5:7]==b"\x02\x03" for p in stream.writes))
+            self.assertEqual(stream.writes[-1][31],CLOSE)
+            self.assertEqual(stream.writes[-1][35],2)
+            self.assertAlmostEqual(struct.unpack_from("<6f",stream.writes[-1],7)[1],original_big[1]+.2,places=6)
+
+    def test_gripper_only_does_not_assume_board_profile_before_first_confirmation(self):
+        session=GravityTeleop(JointMap(),(),send=True,gripper_keyboard=True,gripper_only=True)
+        with contextlib.redirect_stdout(io.StringIO()):
+            session._request_payload("empty",0)
+        self.assertIsNotNone(session.payload_switch)
+
+    def test_switch_preview_rejection_timeout_and_gripper_only(self):
+        clock, stream, console = Clock(), Stream(), Console()
+        session=GravityTeleop(JointMap(),(),send=False,gripper_keyboard=True,gripper_only=True)
+        session.stream,session.keyboard=stream,GripperKeyboard(console)
+        with patch.object(time,"monotonic",clock.monotonic),contextlib.redirect_stdout(io.StringIO()):
+            console.keys=["L"]
+            session._tick()
+            self.assertEqual(session.payload,"2kg")
+            self.assertEqual(stream.writes,[])
+            session.send=True
+            console.keys=["E"]
+            session._tick()
+            pending=session.payload_switch
+            self.assertEqual(stream.writes[-1][35],0)
+            with self.assertRaisesRegex(OSError,"拒绝"):
+                session._receive_data(response(seq=pending["seq"],status=2,profile=0,axis=0))
+            self.assertEqual(session.payload,"2kg")
+            clock.now=2.1
+            stream.pending.append(FEEDBACK)
+            with self.assertRaisesRegex(OSError,"回执超时"):
+                session._tick()
+
     def test_cli_defaults_selection_and_rejects_unsupported_modes(self):
         self.assertEqual(parse_args(["--teleop-preview"]).payload, "empty")
         self.assertEqual(parse_args(["--enable", "--teleop", "--payload", "2kg",

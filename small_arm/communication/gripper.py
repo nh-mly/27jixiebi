@@ -21,6 +21,7 @@ class GripperKeyboard:
             console = msvcrt
         self.console = console
         self.action = HOLD
+        self.payload_request = None
         self._extended = False
 
     def poll(self):
@@ -36,6 +37,10 @@ class GripperKeyboard:
                 import _thread
                 _thread.interrupt_main()
                 return
+            profile = {"e": "empty", "l": "2kg"}.get(key.lower())
+            if profile is not None:
+                self.payload_request = profile
+                continue
             action = {"o": OPEN, "c": CLOSE, " ": HOLD}.get(key.lower())
             if action is not None and action != self.action:
                 self.action = action

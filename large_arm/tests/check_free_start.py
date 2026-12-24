@@ -69,6 +69,7 @@ static uint32_t tick, command_seq;
 static CC_Cmd_s cc_command;
 static unsigned step, scenario;
 static uint8_t online = 1;
+static uint8_t payload_pending, payload_profile, payload_status;
 static jmp_buf finished;
 
 DMMotorInstance *DMMotorInit(DMMotor_Init_Config_s *config) {
@@ -93,8 +94,13 @@ uint32_t CC_GetSeq(void) {return command_seq;}
 uint8_t CC_GetLatest(CC_Cmd_s *c) {*c=cc_command;return command_seq!=0;}
 void Uart7CmdRxInit(void) {}
 void Uart7CmdRxService(void) {}
-uint8_t Uart7PayloadTake(uint8_t *seq,float v[6],uint8_t b[6]) {(void)seq;(void)v;(void)b;return 0;}
-void Uart7PayloadReply(uint8_t seq,const float v[6],const uint8_t b[6]) {(void)seq;(void)v;(void)b;}
+uint8_t Uart7PayloadTake(uint8_t *seq,float v[6],uint8_t b[6]) {
+    if(!payload_pending)return 0;
+    payload_pending=0;*seq=17;
+    for(unsigned i=0;i<6;++i){v[i]=0;b[i]=0;}
+    b[0]=6;b[1]=payload_profile;b[3]=1;b[5]=0xB2;return 1;
+}
+void Uart7PayloadReply(uint8_t seq,const float v[6],const uint8_t b[6]) {(void)seq;(void)v;payload_status=b[0];}
 void ArmTelemetryInit(void) {}
 void ArmTelemetryPoll(uint32_t now,const float a[6],uint8_t valid,uint8_t fault) {
     (void)now;(void)a;(void)valid;(void)fault;
@@ -121,6 +127,99 @@ static void assert_zero(void) {
 
 void vTaskDelayUntil(TickType_t *wake,uint32_t period) {
     *wake+=period;tick+=period;
+    if(scenario>=16 && scenario<=21) {
+        const uint8_t start_profile=(scenario==17)?1:0;
+        const uint8_t next_profile=1-start_profile;
+        const uint8_t start_mask=(scenario==20)?(1U<<4):63;
+        if(step==0) {
+            if(scenario!=19)uart_command(start_mask,start_profile,0xA5);
+        } else if(step==1) {
+            assert((scenario==19)?!s_command_active:(s_command_active && g_gravity_mode==3));
+            /* Recorded case: an already-following motor is just past its limit. */
+            motors[0].measure.position=-.9974f;
+            if(scenario==21)tick+=151; /* SWITCH cannot preserve an already-expired session */
+            payload_profile=next_profile;payload_pending=1;
+        } else if(step<=64) {
+            assert(s_payload_switch_hold && g_gravity_mode==3 && !s_command_active);
+            assert(s_payload_resume_mask==((scenario==19 || scenario==21)?0:start_mask));
+            assert(fabsf(output_position[0]-(-.9974f))<1e-6f);
+            for(unsigned i=0;i<6;++i)assert(output_kp[i]>0);
+            if(step==2) {
+                assert(payload_status==4);
+                motors[0].measure.position=-.9947f; /* drift must not become a new reference */
+                cc_command.joint[0]=NAN;++command_seq; /* discard cached USART1 goal */
+            }
+            if(step%4==0)payload_pending=1;
+            if(step==64) {
+                assert(!g_payload_switching && payload_status==0);
+                payload_pending=0;
+                uart_command(start_mask,start_profile,0xA5); /* late old-profile goal */
+            }
+        } else if(step==65) {
+            assert(s_payload_switch_hold && !s_command_active && g_gravity_mode==3);
+            assert(fabsf(output_position[0]-(-.9974f))<1e-6f);
+            if(scenario==18)tick+=151; /* lost heartbeat invalidates continuation */
+            uart_command(63,next_profile,0xA5);
+        } else if(step==66) {
+            if(scenario==16 || scenario==17) {
+                assert(s_command_active && !s_payload_switch_hold && !s_payload_resume_mask);
+                assert(g_gravity_mode==3 && !g_safety_latched);
+                assert(output_position[0]<-.9974f && output_position[0]>=-.9974f-.00801f);
+                assert(s_target[0]==kManipJointParams[0].q_max); /* target cap still enforced */
+                for(unsigned i=0;i<6;++i)assert(output_kp[i]>0);
+                /* Same-profile SWITCH must not capture feedback or pause again. */
+                payload_pending=1;
+            } else {
+                assert(!s_command_active && !s_payload_switch_hold && !s_payload_resume_mask);
+                assert(g_gravity_mode==1);
+                for(unsigned i=0;i<6;++i)assert(output_kp[i]==0);
+                longjmp(finished,1);
+            }
+        } else {
+            assert(payload_status==0 && s_command_active && g_gravity_mode==3);
+            assert(!s_payload_switch_hold && !s_payload_resume_mask);
+            assert(output_position[0]<-.9974f && s_target[0]==kManipJointParams[0].q_max);
+            longjmp(finished,1);
+        }
+        ++step;return;
+    }
+    if(scenario==15) {
+        if(step==0){motors[5].measure.position=-3;uart_command(63,1,0xA5);++step;return;}
+        assert_free();assert(!s_command_active);assert(output_kp[5]==0);
+        longjmp(finished,1); /* outside-limit startup never pulls toward the boundary */
+    }
+    if(scenario==13 || scenario==14) {
+        if(step==0) {assert_free();uart_command(1U<<4,1,0xA5);}
+        else if(step==1) {
+            assert(g_gravity_mode==3);
+            payload_profile=0;payload_pending=1;
+            s_gripper.contact_stopped=1; /* completed contact must survive profile change */
+        } else if(step==2) {
+            assert(payload_status==4 && g_payload_switching && g_payload_profile==0);
+            assert(s_payload_switch_hold && g_gravity_mode==3 && !s_command_active);
+            assert(output_position[4]==motors[4].measure.position);
+            assert(s_gripper.contact_stopped && output_kp[6]>0);
+            uart_command(1U<<4,1,0xA5); /* stale old-profile motion must not break the hold */
+            if(scenario==14)tick+=151;
+        } else if(scenario==14) {
+            assert(!s_payload_switch_hold && g_gravity_mode==1);
+            for(unsigned i=0;i<6;++i)assert(output_kp[i]==0);
+            longjmp(finished,1);
+        } else if(step<64) {
+            assert(s_payload_switch_hold && g_gravity_mode==3 && !s_command_active);
+            assert(output_position[4]==motors[4].measure.position);
+            if(step%4==0){payload_pending=1;uart_command(0,0,0xA5);}
+            assert(s_gripper.contact_stopped);
+        } else if(step==64) {
+            assert(!g_payload_switching && payload_status==0);
+            uart_command(1U<<4,0,0xA5);
+        } else {
+            assert(g_gravity_mode==3 && s_command_active && !s_payload_switch_hold);
+            assert(output_position[4]>motors[4].measure.position);
+            longjmp(finished,1);
+        }
+        ++step;return;
+    }
     if(scenario==12) {
         if(step==0) {
             assert_free();uart_command(0,1,0xA5);
@@ -129,7 +228,7 @@ void vTaskDelayUntil(TickType_t *wake,uint32_t period) {
         } else if(step==1) {
             assert_free();assert(!s_gripper.contact_stopped);
             assert(fabsf(output_position[6]-.95f)<1e-6f);
-            motors[6].measure.position=.98f;motors[6].measure.torque=-.1f;
+            motors[6].measure.position=.98f;motors[6].measure.torque=-MANIP_GRIPPER_OPEN_STOP_NM;
         } else if(step==2) {
             assert_free();assert(s_gripper.contact_stopped);
             assert(fabsf(output_position[6]-.98f)<1e-6f);
@@ -198,7 +297,7 @@ int main(int argc,char **argv) {
     assert(argc==2);scenario=(unsigned)atoi(argv[1]);
     assert(g_gravity_mode==1 && g_payload_profile==GRAVITY_PAYLOAD_DEFAULT_PROFILE);
     ManipulatorInit();assert(g_gravity_mode==1 && g_payload_profile==GRAVITY_PAYLOAD_DEFAULT_PROFILE);
-    g_payload_profile=1; /* This scenario suite exercises 2kg after explicit profile selection. */
+    g_payload_profile=(scenario>=16 && scenario!=17)?0:1;
     if(setjmp(finished)==0) ManipulatorTask(NULL);
     printf("PASS board task scenario %u\n",scenario);
     return 0;
@@ -231,9 +330,9 @@ def main():
                         "modules/algorithm/joint_filter/joint_filter.c",
                         "modules/gravity/gravity_urdf.c", "modules/gravity/gravity_payload_urdf.c",
                         "-o", str(exe), "-lm"], cwd=ROOT, env=env, check=True)
-        for scenario in range(13):
+        for scenario in range(22):
             subprocess.run([str(exe), str(scenario)], cwd=ROOT, env=env, check=True, timeout=5)
-    print("PASS boot FREE+2kg, real UART7/USART1 follow, ramp continuity, timeout/offline, "
+    print("PASS configured startup profile and explicit 2kg, real UART7/USART1 follow, ramp continuity, timeout/offline, "
           "invalid/gripper-only isolation, motor/speed/temperature faults, explicit recovery and CAN6 feedback torque stop")
 
 

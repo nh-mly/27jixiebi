@@ -12,7 +12,7 @@
     "joint2": 1.0,
     "joint3": -1.0,
     "joint4": 1.0,
-    "joint5": -1.0,
+    "joint5": 1.0,
     "joint6": 1.0
   },
   "zero": {
