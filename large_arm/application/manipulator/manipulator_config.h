@@ -21,11 +21,16 @@
 #define MANIP_AUTO_ZERO            0
 #define MANIP_AUTO_ZERO_TOL        0.01f
 
-/* 夹爪 MIT 位置环；O=-3.5rad打开，C=6.5rad闭合。 */
-#define MANIP_GRIPPER_MIN_RAD      (0.0f)
-#define MANIP_GRIPPER_MAX_RAD      11.0f
-#define MANIP_GRIPPER_OPEN_RAD     MANIP_GRIPPER_MIN_RAD
-#define MANIP_GRIPPER_CLOSE_RAD    MANIP_GRIPPER_MAX_RAD
+/* 夹爪仍用MIT位置环：O向负方向打开，C向正方向闭合；反馈力矩达到阈值后捕获当前位置保持。
+ * 不再用0/11rad作为开合端点。下面±12.5rad仅为DM4310当前协议位置量程。 */
+#define MANIP_GRIPPER_MIN_RAD      (-12.5f)
+#define MANIP_GRIPPER_MAX_RAD      12.5f
+#ifndef MANIP_GRIPPER_OPEN_STOP_NM
+#define MANIP_GRIPPER_OPEN_STOP_NM  0.4f
+#endif
+#ifndef MANIP_GRIPPER_CLOSE_STOP_NM
+#define MANIP_GRIPPER_CLOSE_STOP_NM 0.4f
+#endif
 #define MANIP_GRIPPER_KP           5.0f
 #define MANIP_GRIPPER_KD           0.2f
 #define MANIP_GRIPPER_SPEED_RAD_S  5.0f

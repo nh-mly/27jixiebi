@@ -12,6 +12,7 @@ typedef struct
     uint8_t active;
     uint8_t ready;
     uint8_t capture_hold;
+    uint8_t contact_stopped; /* Latch the reached position until the requested action changes. */
     uint32_t last_rx_ms;
     float reference_rad;
     float target_rad;
@@ -20,8 +21,10 @@ typedef struct
 void GripperControl_Stop(GripperControl_t *control);
 /* Caller supplies a CRC-checked 0x0302 button array. Returns 0 for legacy/unmarked frames. */
 uint8_t GripperControl_Accept(GripperControl_t *control, const uint8_t buttons[6], uint32_t now_ms);
-/* Native MIT position loop. Space/timeout captures feedback once; faults release. */
+/* Native MIT position loop; OPEN/CLOSE stop at their feedback torque thresholds.
+ * Space/timeout captures feedback once; faults release. Torque is driver feedback, not commanded torque. */
 void GripperControl_Output(GripperControl_t *control, uint32_t now_ms, uint8_t healthy,
-                           float actual_rad, float dt, float *position, float *kp, float *kd);
+                           float actual_rad, float actual_torque_nm, float dt,
+                           float *position, float *kp, float *kd);
 
 #endif

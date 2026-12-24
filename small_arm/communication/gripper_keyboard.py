@@ -1,4 +1,4 @@
-"""Keyboard-only UART7 position gripper: O=-3.5rad, C=6.5rad, Space hold. No small-arm CAN."""
+"""Keyboard-only UART7 position gripper: O open, C close; feedback torque stops and holds. Space hold."""
 import argparse
 import math
 import sys

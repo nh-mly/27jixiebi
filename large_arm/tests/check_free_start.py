@@ -17,7 +17,7 @@ RUNTIME = r'''
 typedef uint32_t TickType_t;
 #define pdMS_TO_TICKS(x) (x)
 typedef struct {
-    struct {float position, velocity, T_Mos, T_Rotor; uint8_t state;} measure;
+    struct {float position, velocity, torque, T_Mos, T_Rotor; uint8_t state;} measure;
     DMMotorRange_t range;
     uint32_t rx_count;
     uint8_t can_id;
@@ -121,6 +121,27 @@ static void assert_zero(void) {
 
 void vTaskDelayUntil(TickType_t *wake,uint32_t period) {
     *wake+=period;tick+=period;
+    if(scenario==12) {
+        if(step==0) {
+            assert_free();uart_command(0,1,0xA5);
+            g_u7_cmd_last_button[0]=GRIPPER_OPEN;g_u7_cmd_last_button[1]=0xA7;
+            motors[1].measure.torque=5; /* Another joint must not stop the gripper. */
+        } else if(step==1) {
+            assert_free();assert(!s_gripper.contact_stopped);
+            assert(fabsf(output_position[6]-.95f)<1e-6f);
+            motors[6].measure.position=.98f;motors[6].measure.torque=-.1f;
+        } else if(step==2) {
+            assert_free();assert(s_gripper.contact_stopped);
+            assert(fabsf(output_position[6]-.98f)<1e-6f);
+            assert(output_kp[6]==MANIP_GRIPPER_KP);
+            ++g_u7_cmd_valid_count;motors[6].measure.position=.9f;motors[6].measure.torque=0;
+        } else {
+            assert_free();assert(s_gripper.contact_stopped);
+            assert(fabsf(output_position[6]-.98f)<1e-6f);
+            longjmp(finished,1);
+        }
+        ++step;return;
+    }
     if(step==0) {
         assert_free();
         assert(fabsf(g_gravity_ramp-.01f)<1e-6f);
@@ -175,8 +196,9 @@ void vTaskDelayUntil(TickType_t *wake,uint32_t period) {
 
 int main(int argc,char **argv) {
     assert(argc==2);scenario=(unsigned)atoi(argv[1]);
-    assert(g_gravity_mode==1 && g_payload_profile==1);
-    ManipulatorInit();assert(g_gravity_mode==1 && GravityPayload_ExtraMass()==2);
+    assert(g_gravity_mode==1 && g_payload_profile==GRAVITY_PAYLOAD_DEFAULT_PROFILE);
+    ManipulatorInit();assert(g_gravity_mode==1 && g_payload_profile==GRAVITY_PAYLOAD_DEFAULT_PROFILE);
+    g_payload_profile=1; /* This scenario suite exercises 2kg after explicit profile selection. */
     if(setjmp(finished)==0) ManipulatorTask(NULL);
     printf("PASS board task scenario %u\n",scenario);
     return 0;
@@ -209,10 +231,10 @@ def main():
                         "modules/algorithm/joint_filter/joint_filter.c",
                         "modules/gravity/gravity_urdf.c", "modules/gravity/gravity_payload_urdf.c",
                         "-o", str(exe), "-lm"], cwd=ROOT, env=env, check=True)
-        for scenario in range(12):
+        for scenario in range(13):
             subprocess.run([str(exe), str(scenario)], cwd=ROOT, env=env, check=True, timeout=5)
     print("PASS boot FREE+2kg, real UART7/USART1 follow, ramp continuity, timeout/offline, "
-          "invalid/gripper-only isolation, motor/speed/temperature faults and explicit recovery")
+          "invalid/gripper-only isolation, motor/speed/temperature faults, explicit recovery and CAN6 feedback torque stop")
 
 
 if __name__ == "__main__":

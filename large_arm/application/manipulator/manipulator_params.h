@@ -45,7 +45,7 @@ typedef struct
  * CAN ID 0（DM8009）按新零位限制为 -4.5051585 ~ -1.0145 rad，总行程 200 度。
  * CAN ID 3（DM4340P）为连续关节，用电机 PMAX ±12.5 rad 作为有限软件边界。
  * CAN ID 1/2/4/5 为有限行程关节；CAN ID 5 软限位为 -1.6645 ~ 3.8412 rad。
- * 夹爪 CAN ID 6（DM4310）由 gripper_control 独立按 -3.5 ~ 6.5 rad 位置控制。
+ * 夹爪 CAN ID 6（DM4310）由gripper_control独立进行位置环开合，反馈力矩达到各自阈值后捕获当前位置保持。
  * 重力前馈由 modules/gravity/gravity_urdf.c 负责，ff_* 已停用。
  */
 static const ManipJointParam_t kManipJointParams[MANIP_ARM_JOINT_NUM] = {

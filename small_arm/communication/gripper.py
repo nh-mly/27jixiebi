@@ -5,7 +5,7 @@ import sys
 HOLD, OPEN, CLOSE, RELEASE = 0, 1, 2, 3
 GRIPPER_MAGIC = 0xA7  # Position mode; archived torque mode used 0xA6.
 CONTROL_MAGIC = 0xA5
-LABELS = {HOLD: "保持当前位置", OPEN: "打开到 0 rad", CLOSE: "闭合到 11.0 rad"}
+LABELS = {HOLD: "保持当前位置", OPEN: "打开，达到板端打开力矩阈值后保持", CLOSE: "闭合，达到板端闭合力矩阈值后保持"}
 
 
 def buttons(action, mask):

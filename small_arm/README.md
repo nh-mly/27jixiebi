@@ -42,4 +42,4 @@ app.py 与 can/gravity_comp.py 使用同一入口。默认只读，兼容旧参�
 
 启动低速对齐已撤回，当前没有 `--align-small` / `--align-mapping` 参数；使用原增量跟随。带偏置的低速对齐代码、标定和说明保存在 [legacy归档](../legacy/startup_alignment_with_offset_20261220/README.md)，不参与当前运行。
 
-键盘夹爪：`py -3.10 -m communication.gripper_keyboard --port COM15`；O 到-3.5rad打开、C 到6.5rad闭合、空格保持当前位置。与主从跟随同时用时增加 `--gripper-keyboard`，需先烧录新版大臂固件，见[键盘夹爪控制](docs/键盘夹爪控制.md)。
+键盘夹爪：`py -3.10 -m communication.gripper_keyboard --port COM15`；O打开、C闭合，反馈力矩达到板端各自阈值后保持（默认均0.1N·m），空格保持当前位置。与主从跟随同时用时增加 `--gripper-keyboard`，需先烧录新版大臂固件，见[键盘夹爪控制](docs/键盘夹爪控制.md)。

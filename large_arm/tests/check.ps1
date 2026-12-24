@@ -16,6 +16,10 @@ try {
     if ($LASTEXITCODE) { throw "Gripper host build failed" }
     & .\build\gripper_host.exe
     if ($LASTEXITCODE) { throw "Gripper state check failed" }
+    & $Compiler "-std=c11" "-Wall" "-Wextra" "-Werror" "-DMANIP_GRIPPER_CLOSE_STOP_NM=0.2f" "-Iapplication/manipulator" tests/gripper_host.c application/manipulator/gripper_control.c -o build/gripper_thresholds_host.exe -lm
+    if ($LASTEXITCODE) { throw "Gripper threshold host build failed" }
+    & .\build\gripper_thresholds_host.exe
+    if ($LASTEXITCODE) { throw "Independent gripper thresholds check failed" }
     & $Compiler "-std=c11" "-Wall" "-Wextra" "-Werror" "-Imodules/algorithm/joint_filter" tests/joint_filter_host.c modules/algorithm/joint_filter/joint_filter.c -o build/joint_filter_host.exe -lm
     if ($LASTEXITCODE) { throw "Joint filter host build failed" }
     & .\build\joint_filter_host.exe

@@ -83,7 +83,7 @@ def parse_args(argv=None):
     p.add_argument("--follow-rate", type=positive, default=60.0, help="DAP send rate Hz, 10..60 (default 60)")
     p.add_argument("--follow-mapping", type=Path, default=DEFAULT_MAPPING, help="relative mode uses mapping signs")
     p.add_argument("--payload", choices=("empty", "2kg"), default="empty", help="big-arm payload (default empty); requires teleop/teleop-preview")
-    p.add_argument("--gripper-keyboard", action="store_true", help="UART7 position gripper: O=-3.5rad, C=6.5rad, Space hold")
+    p.add_argument("--gripper-keyboard", action="store_true", help="UART7 position gripper: O open, C close; feedback torque stop/hold, Space hold")
     p.add_argument("joints", nargs="*", help="select joints, e.g. j1 j2, or all for all six small-arm joints")
     args = p.parse_args(argv)
     args.small_arm_free = args.mode == "free"

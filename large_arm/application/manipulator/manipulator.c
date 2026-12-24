@@ -623,7 +623,7 @@ static void send_outputs(void)
             DMMotorIsOnline(gripper) && DMMotorIsEnabled(gripper));
         float position = 0.0f, kp = 0.0f, kd = 0.0f;
         GripperControl_Output(&s_gripper, HAL_GetTick(), healthy, gripper->measure.position,
-                              MANIP_FILTER_DT_S, &position, &kp, &kd);
+                              gripper->measure.torque, MANIP_FILTER_DT_S, &position, &kp, &kd);
         DMMotorSetMIT(gripper, position, 0.0f, kp, kd, 0.0f);
     }
 }

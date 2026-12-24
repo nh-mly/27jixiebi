@@ -34,4 +34,4 @@ py -3.10 -B tests\check_free_start.py --compiler C:/msys64/ucrt64/bin/gcc.exe
 - [通信协议](doc/通信协议.md)、[板端实现](modules/protocol/daplink/) 和 [接线](doc/UART7接线说明.md)
 - [原工程资料](doc/原工程_README.md)
 
-UART7 自检和正式控制程序分别编译。正式固件已支持 UART7 0x0302 六轴跟随及 CAN6 键盘夹爪位置控制（0～2rad），不能把测试固件作为正式固件使用。键盘操作和参数见[键盘夹爪控制](../small_arm/docs/键盘夹爪控制.md)。
+UART7 自检和正式控制程序分别编译。正式固件已支持 UART7 0x0302 六轴跟随及 CAN6 键盘夹爪位置控制（位置环开合，反馈力矩达到各自阈值后保持，默认均0.1N·m），不能把测试固件作为正式固件使用。键盘操作和参数见[键盘夹爪控制](../small_arm/docs/键盘夹爪控制.md)。

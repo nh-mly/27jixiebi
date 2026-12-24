@@ -4,7 +4,7 @@
 #include "gravity_urdf.h"
 
 /* 上电默认负载：0=空载，1=额外g_payload_mass_kg（当前2kg）。 */
-#define GRAVITY_PAYLOAD_DEFAULT_PROFILE 1U
+#define GRAVITY_PAYLOAD_DEFAULT_PROFILE 0U
 
 extern volatile uint8_t g_payload_profile;
 extern volatile float g_payload_mass_kg;

@@ -70,7 +70,7 @@ class GravityTeleop:
               + ("仅控制夹爪，不读取小臂 CAN。" if self.gripper_only else
                  "等待小臂升力完成后记录两臂起点；大臂沿用关节软限位及现有保护。"), flush=True)
         if self.keyboard is not None:
-            print("GRIPPER 位置控制：O 打开到-3.5rad、C 闭合到6.5rad、空格保持当前位置、Ctrl+C 释放后退出。\n"
+            print("GRIPPER 位置控制：O 打开、C 闭合，达到各自板端反馈力矩阈值后保持（默认均0.1N·m）；空格保持当前位置、Ctrl+C 释放后退出。\n"
                   "GRIPPER 请求：保持当前位置" + ("（预览，不发送）" if not self.send else ""), flush=True)
         self.thread = threading.Thread(target=self._run, name="gravity-teleop", daemon=True)
         self.thread.start()
