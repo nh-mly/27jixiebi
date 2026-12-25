@@ -1,0 +1,55 @@
+{
+  "schema_version": 1,
+  "source": "large_arm/application/manipulator/manipulator_params.h, 2026-12-24; native MIT PD and joint_filter.c reference",
+  "units": {
+    "kp": "原生MIT位置刚度；此文件供示教回放；LOCK另用gravity_tuning中的hold_kp",
+    "kd": "原生MIT速度阻尼，v_des=0",
+    "omega": "二阶参考滤波频率rad/s",
+    "max_vel": "参考位置最大速度rad/s；超过此速度的文件需降低speed",
+    "tracking_error_rad": "PC回放跟随误差退出阈值rad，独立保护参数"
+  },
+  "joints": {
+    "j0": {
+      "kp": 88.0,
+      "kd": 3.8,
+      "omega": 6.0,
+      "max_vel": 0.8,
+      "tracking_error_rad": 0.35
+    },
+    "j1": {
+      "kp": 88.0,
+      "kd": 3.8,
+      "omega": 6.0,
+      "max_vel": 0.8,
+      "tracking_error_rad": 0.35
+    },
+    "j2": {
+      "kp": 88.0,
+      "kd": 3.8,
+      "omega": 6.0,
+      "max_vel": 0.8,
+      "tracking_error_rad": 0.6
+    },
+    "j3": {
+      "kp": 30.0,
+      "kd": 1.0,
+      "omega": 6.0,
+      "max_vel": 0.8,
+      "tracking_error_rad": 0.35
+    },
+    "j4": {
+      "kp": 120.0,
+      "kd": 3.8,
+      "omega": 6.0,
+      "max_vel": 0.8,
+      "tracking_error_rad": 0.6
+    },
+    "j5": {
+      "kp": 100.0,
+      "kd": 4.0,
+      "omega": 6.0,
+      "max_vel": 0.8,
+      "tracking_error_rad": 0.35
+    }
+  }
+}

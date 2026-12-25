@@ -2,6 +2,8 @@
 #include "manipulator_config.h"
 #include "manipulator_params.h"
 #include "gripper_control.h"
+#include "teach_replay.h"
+#include "teach_trajectory.h"
 #include "dmmotor.h"
 #include "joint_filter.h"
 #include "custom_controller.h"
@@ -39,6 +41,8 @@ static uint32_t s_payload_debug_rx_ms;
 static uint8_t s_payload_switch_hold;
 static uint32_t s_payload_resume_mask;
 static uint32_t s_payload_switch_rx_ms;
+static TeachReplay s_teach;
+static uint8_t s_teach_owns;
 
 /* 安全层故障锁存：只有显式写 g_safety_reset 才清除 */
 volatile uint32_t g_safety_fault = 0U;
@@ -136,6 +140,8 @@ static void process_payload_command(uint8_t online)
     uint8_t status = 0U;
     if (b[5] != 0xB2U || b[4] != 0U || b[1] > 1U || axis >= MANIP_ARM_JOINT_NUM || op > 6U)
         status = 1U;
+    else if (s_teach_owns && op != 0U && op != 5U)
+        status = 2U; /* 回放期间负载/调参/调试控制不能改变当前控制器。 */
     else if (op == 6U)
     {
         /* SWITCH is idempotent: the same request polls progress and refreshes hold. */
@@ -511,6 +517,104 @@ static void update_follow_mode(uint8_t online)
 #endif
 }
 
+/* 唯一板端轨迹所有者：入口预留为请求变量，后续可由串口/按键投递。
+ * 与USART1/UART7关节跟随互斥；回放期间收到的外部目标直接丢弃。
+ * 正常结束/STOP回FREE补偿，反馈/安全故障仍走原输出保护。
+ */
+static uint8_t process_teaching(uint8_t online, TickType_t now)
+{
+    const uint8_t request = g_teach_request;
+    g_teach_request = 0U;
+    const uint8_t was_owner = s_teach_owns;
+    const uint32_t now_ms = HAL_GetTick();
+    float actual[TEACH_DOF];
+    for (uint8_t i=0U; i<TEACH_DOF; ++i)
+        actual[i] = s_motors[i] ? s_motors[i]->measure.position : 0.0f;
+
+    if (request == TEACH_REQUEST_STOP)
+    {
+        TeachReplay_Stop(&s_teach, TEACH_OK);
+    }
+    else if (request == TEACH_REQUEST_START && !s_teach_owns)
+    {
+        if (!online || !s_filters_ready || g_safety_latched || g_safety_reset ||
+            s_safety_grace || g_gravity_abort)
+            TeachReplay_Stop(&s_teach, TEACH_ERR_HEALTH);
+        else if (s_command_active || s_auto_zero_active || s_payload_switch_hold ||
+                 g_payload_switching || g_payload_debug_axis < MANIP_ARM_JOINT_NUM ||
+                 g_gravity_mode != 1U)
+            TeachReplay_Stop(&s_teach, TEACH_ERR_BUSY);
+        else
+        {
+            TeachAxisConfig axes[TEACH_DOF];
+            for (uint8_t i=0U; i<TEACH_DOF; ++i)
+            {
+                const ManipJointParam_t *p = &kManipJointParams[i];
+                axes[i] = (TeachAxisConfig){p->q_min, p->q_max, p->omega,
+                                           p->max_vel, g_gravity_hold_err[i]};
+            }
+            const TeachOptions options = {g_teach_speed, g_teach_entry_speed,
+                                           g_teach_end_hold_ms, 120U};
+            if (TeachReplay_Start(&s_teach, &kTeachTrajectory, axes, &options,
+                                  actual, g_payload_profile, now_ms) == TEACH_OK)
+            {
+                s_teach_owns = 1U;
+                s_auto_zero_active = 0U;
+                u7_end_follow();
+                reset_filters_to_feedback();
+            }
+        }
+    }
+    else if (request != 0U && request != TEACH_REQUEST_START)
+        TeachReplay_Stop(&s_teach, TEACH_ERR_DATA);
+
+    if (s_teach_owns)
+    {
+        const uint8_t mode_ok = was_owner ? (g_gravity_mode == 3U) : (g_gravity_mode == 1U);
+        const uint8_t healthy = online && s_filters_ready && !g_safety_latched &&
+            !g_safety_reset && !s_safety_grace && !g_gravity_abort &&
+            !g_payload_switching && !s_payload_switch_hold && mode_ok;
+        TeachReplay_Update(&s_teach, actual, healthy, g_payload_profile, now_ms);
+        if (TeachReplay_Active(&s_teach))
+        {
+            for (uint8_t i=0U; i<TEACH_DOF; ++i)
+            {
+                s_target[i] = s_teach.target[i];
+                s_filters[i].target_pos = s_teach.target[i];
+                s_filters[i].target_vel = s_teach.reference[i].target_vel;
+            }
+            s_command_active = 1U;
+            s_last_cmd_tick = now; /* 内置轨迹不受外部150ms续帧超时控制 */
+        }
+        else
+        {
+            if (s_teach.state == TEACH_ERROR && s_teach.error != TEACH_ERR_HEALTH)
+                safety_latch(SAFETY_FAULT_TEACH);
+            s_teach_owns = 0U;
+            s_command_active = 0U;
+            u7_end_follow();
+            reset_filters_to_feedback();
+            if (!g_safety_latched && !g_gravity_abort && g_gravity_mode == 3U)
+            {
+                g_gravity_mode = 1U;
+                s_auto_follow_active = 0U;
+            }
+        }
+    }
+    const uint8_t consumed = was_owner || s_teach_owns || request != 0U;
+    if (consumed)
+    {
+        s_last_cmd_seq = CC_GetSeq();
+        s_last_u7_cmd_count = g_u7_cmd_valid_count;
+    }
+    g_teach_state = (uint8_t)s_teach.state;
+    g_teach_error = (uint8_t)s_teach.error;
+    g_teach_point_index = s_teach.point_index;
+    g_teach_time_s = s_teach.play_ms*0.001f;
+    for (uint8_t i=0U; i<TEACH_DOF; ++i) g_teach_target_rad[i] = s_teach.target[i];
+    return consumed;
+}
+
 static void send_outputs(void)
 {
     float t_ff[MANIP_ARM_JOINT_NUM] = {0.0f};
@@ -722,6 +826,9 @@ void ManipulatorInit(void)
     g_gravity_active = 0U;
     g_payload_profile = GRAVITY_PAYLOAD_DEFAULT_PROFILE;
     s_auto_follow_active = 0U;
+    TeachReplay_Init(&s_teach);
+    s_teach_owns = 0U;
+    g_teach_request = g_teach_state = g_teach_error = 0U;
     g_payload_debug_axis = 0xFFU;
     Uart7CmdRxInit();
     ArmTelemetryInit();
@@ -772,6 +879,7 @@ void ManipulatorTask(void const *argument)
         safety_check(online);
         Uart7CmdRxService();
         process_payload_command(online);
+        const uint8_t teaching_tick = process_teaching(online, now);
         if (g_payload_switching || s_payload_switch_hold)
             s_last_cmd_seq = seq; /* 丢弃切换期间缓存的USART1旧目标。 */
 
@@ -814,7 +922,7 @@ void ManipulatorTask(void const *argument)
                 u7_end_follow();
                 s_last_u7_cmd_count = g_u7_cmd_valid_count;
             }
-            else if (seq != s_last_cmd_seq && !g_payload_switching && !s_payload_switch_hold)
+            else if (!teaching_tick && seq != s_last_cmd_seq && !g_payload_switching && !s_payload_switch_hold)
             {
                 float command[MANIP_ARM_JOINT_NUM];
                 s_auto_zero_active = 0U; // 新指令接管，不再追自动回零目标
@@ -840,7 +948,7 @@ void ManipulatorTask(void const *argument)
             }
 
 #if MANIP_U7_CMD_APPLY
-            if (g_u7_cmd_valid_count != s_last_u7_cmd_count)
+            if (!teaching_tick && g_u7_cmd_valid_count != s_last_u7_cmd_count)
             {
                 s_last_u7_cmd_count = g_u7_cmd_valid_count;
                 if (g_u7_cmd_last_button[MANIP_U7_MAGIC_BUTTON_INDEX] == MANIP_U7_MAGIC_BUTTON_VALUE)
@@ -921,7 +1029,7 @@ void ManipulatorTask(void const *argument)
                 reset_filters_to_feedback();
             }
 
-            if (s_command_active != 0U)
+            if (s_command_active != 0U && !s_teach_owns)
             {
                 for (uint8_t i = 0U; i < MANIP_ARM_JOINT_NUM; i++)
                 {

@@ -39,7 +39,9 @@ def coherent_sample(snapshots, configs, args):
         if not all(math.isfinite(v) for v in (state.pos, state.vel, state.torq, state.t_mos, state.t_rotor)):
             return None, f"{config.joint}: nonfinite feedback"
         actual = getattr(state, "arbitration_id", None)
-        if actual is not None and actual != config.feedback_id:
+        if actual is None:
+            return None, f"{config.joint}: missing feedback ID"
+        if actual != config.feedback_id:
             return None, f"{config.joint}: unexpected feedback ID 0x{actual:X}"
         encoder.append(state.pos)
         ages.append(age)

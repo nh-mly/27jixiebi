@@ -228,6 +228,7 @@ def collect(ctrl, configs, args, writer=None):
     duration = args.duration or (3.0 if args.scan else 0.0)
     counts = {c.joint: 0 for c, _ in active}
     valid_counts = dict(counts)
+    wrong_ids = dict(counts)
     latest_valid = {j: False for j in counts}
     stale = dict(latest_valid)
     last_seq, last_print, last_query = {}, {}, {}
@@ -257,6 +258,15 @@ def collect(ctrl, configs, args, writer=None):
                 last_seq[joint] = snapshot.feedback_sequence
                 counts[joint] += 1
                 state = snapshot.state
+                actual_fid = getattr(state, "arbitration_id", None)
+                if actual_fid != config.feedback_id:
+                    wrong_ids[joint] += 1
+                    latest_valid[joint] = False
+                    actual = "missing" if actual_fid is None else hex(actual_fid)
+                    if wrong_ids[joint] == 1 or wrong_ids[joint] % 100 == 0:
+                        print(f"[{now-start:7.3f}s] {config.describe()} actual_feedback={actual} "
+                              f"INVALID wrong_id={wrong_ids[joint]}")
+                    continue
                 valid = (state.status_code in (0, 1) and state.fault_code == 0 and not timed_out
                          and math.isfinite(snapshot.feedback_age_s) and snapshot.feedback_age_s >= 0
                          and all(math.isfinite(v) for v in
@@ -274,7 +284,6 @@ def collect(ctrl, configs, args, writer=None):
                 last_print[joint] = now
                 values = (f"pos={state.pos:+.5f}rad ({state.pos*RAD2DEG:+.2f}deg) "
                           f"vel={state.vel:+.3f}rad/s tor={state.torq:+.3f}N.m") if valid else "INVALID"
-                actual_fid = getattr(state, "arbitration_id", None)
                 actual_text = f" actual_feedback=0x{actual_fid:02X}" if actual_fid is not None else ""
                 print(f"[{now-start:7.3f}s] {config.describe()}{actual_text} {values} "
                       f"T={state.t_mos:.0f}/{state.t_rotor:.0f}C status={state.status_code} "
@@ -285,11 +294,11 @@ def collect(ctrl, configs, args, writer=None):
     print("\n--- readout summary ---")
     for config, _ in active:
         joint = config.joint
-        print(f"{config.describe()} updates={counts[joint]} valid={valid_counts[joint]} "
-              f"{'TIMEOUT' if stale[joint] else 'OK' if latest_valid[joint] else 'NO VALID DATA'}")
+        print(f"{config.describe()} updates={counts[joint]} valid={valid_counts[joint]} wrong_id={wrong_ids[joint]} "
+              f"{'TIMEOUT' if stale[joint] else 'ID MISMATCH' if wrong_ids[joint] else 'OK' if latest_valid[joint] else 'NO VALID DATA'}")
     if blocked:
         print("blocked: " + ", ".join(blocked))
-    failed = blocked or any(not latest_valid[j] or stale[j] for j in counts)
+    failed = blocked or any(wrong_ids.values()) or any(not latest_valid[j] or stale[j] for j in counts)
     return 130 if interrupted else 3 if failed else 0
 
 

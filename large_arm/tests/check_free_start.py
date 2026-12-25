@@ -327,6 +327,7 @@ def main():
                         "-Iapplication/manipulator", "-Imodules/motor/DMmotor",
                         "-Imodules/gravity", "-Imodules/algorithm/joint_filter",
                         str(temp / "host.c"), "application/manipulator/gripper_control.c",
+                        "application/manipulator/teach_replay.c", "application/manipulator/teach_trajectory.c",
                         "modules/algorithm/joint_filter/joint_filter.c",
                         "modules/gravity/gravity_urdf.c", "modules/gravity/gravity_payload_urdf.c",
                         "-o", str(exe), "-lm"], cwd=ROOT, env=env, check=True)

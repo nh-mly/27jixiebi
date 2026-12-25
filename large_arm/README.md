@@ -34,6 +34,7 @@ py -3.10 -B tests\check_telemetry_schedule.py --compiler C:/msys64/ucrt64/bin/gc
 ## 维护入口
 
 - [主任务](application/manipulator/manipulator.c) 和 [参数](application/manipulator/manipulator_params.h)
+- [板端示教回放框架](doc/板端示教框架.md)：独立轨迹文件、PC JSON导出、手动启动/停止与故障保护；默认轨迹为空，上电不自动回放。
 - [动力学实现](modules/gravity/) 和 [参考模型](model/arm_v7.urdf)。模型文件仅供查阅，修改它不会自动更新 C 参数。
 - [通信协议](doc/通信协议.md)、[板端实现](modules/protocol/daplink/) 和 [接线](doc/UART7接线说明.md)
 - [原工程资料](doc/原工程_README.md)

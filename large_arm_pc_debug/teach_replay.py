@@ -1,0 +1,6 @@
+"""Shortcut: teach_replay.py FILE [app.py options and joints]."""
+import sys
+from app import main
+
+if __name__ == "__main__":
+    raise SystemExit(main(["--replay", *sys.argv[1:]]))

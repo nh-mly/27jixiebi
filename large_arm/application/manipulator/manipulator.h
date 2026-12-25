@@ -10,6 +10,7 @@
  * bit8：超速（阈值沿用 g_gravity_max_speed，当前 3 rad/s）
  * bit9：过温（阈值沿用 g_gravity_max_temp，当前 60 ℃）
  * bit10：mode 3 重力控制 abort（参数/反馈/限速等）
+ * bit11：板端示教运行中限位/跟随/时序/数据异常
  */
 extern volatile uint32_t g_safety_fault;
 extern volatile uint8_t g_safety_latched;
@@ -19,6 +20,7 @@ extern volatile uint8_t g_safety_reset;
 #define SAFETY_FAULT_OVERSPEED (1UL << 8)
 #define SAFETY_FAULT_OVERTEMP  (1UL << 9)
 #define SAFETY_FAULT_GRAVITY   (1UL << 10)
+#define SAFETY_FAULT_TEACH     (1UL << 11) /* 板端示教运行中限位/跟随/时序/数据异常 */
 
 /* 在 RTOS 启动前调用：注册 7 个电机、串口协议、运动学工具箱 */
 void ManipulatorInit(void);

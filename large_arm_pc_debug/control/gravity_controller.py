@@ -8,7 +8,9 @@ DEFAULT_POLICY = ROOT / "config/gravity_trial.json"
 DEFAULT_TUNING = ROOT / "config/gravity_tuning_empty.json"
 FRICTION_DEFAULTS = {"friction_coulomb_nm": 0.0, "friction_viscous": 0.0,
                      "friction_deadband_rad_s": 0.05}
-HOLD_DEFAULTS = {"hold_kp": 0.0, "hold_kd": 0.0, "hold_error_limit_rad": 0.35}
+HOLD_DEFAULTS = {"hold_kp": 0.0, "hold_kd": 0.0, "hold_error_limit_rad": 0.35,
+                 "hold_ki": 0.0, "hold_i_limit_nm": 0.0,
+                 "hold_i_zone_rad": 0.1, "hold_i_deadband_rad": 0.001}
 POSITION_MODES = ("lock",)
 
 
@@ -21,6 +23,7 @@ class Overspeed(StopTrial):
 
 
 MIT_KD_MAX = 5.0
+MIT_KP_MAX = 500.0
 MIT_KD_STEP = MIT_KD_MAX/4095
 
 
@@ -38,11 +41,10 @@ def load_tuning(path, *, robot=None):
     records = []
     required = {"gravity_gain", "torque_limit_nm", "damping_kd", "torque_direction"}
     optional = set(FRICTION_DEFAULTS) | set(HOLD_DEFAULTS)
-    legacy_integral = {"hold_ki", "hold_i_limit_nm"}
     for i in range(6):
         record = joints[f"j{i}"]
         if (not isinstance(record, dict) or not required <= set(record) or
-                set(record)-required-optional-legacy_integral):
+                set(record)-required-optional):
             raise ValueError(f"j{i}: expected tuning fields {sorted(required)} "
                              f"and optional {sorted(optional)}")
         # Previously saved tuning files remain valid with friction disabled.
@@ -60,13 +62,21 @@ def load_tuning(path, *, robot=None):
             raise ValueError(f"j{i}: friction coefficients must be >=0 and deadband >0")
         if record["hold_kp"] < 0 or record["hold_kd"] < 0 or record["hold_error_limit_rad"] <= 0:
             raise ValueError(f"j{i}: hold gains must be >=0 and hold_error_limit_rad >0")
-        if record.pop("hold_ki", 0.0) != 0:
-            raise ValueError(f"j{i}: integral hold was removed; remove hold_ki and hold_i_limit_nm from tuning")
-        if record.pop("hold_i_limit_nm", 0.0) < 0:
-            raise ValueError(f"j{i}: remove the obsolete hold_i_limit_nm from tuning")
+        validate_integral(record, f"j{i}")
         record["torque_direction"] = int(record["torque_direction"])
         records.append(record)
     return records
+
+
+def validate_integral(record, label):
+    for key in ("hold_ki", "hold_i_limit_nm", "hold_i_zone_rad", "hold_i_deadband_rad"):
+        value = record[key]
+        if isinstance(value, bool) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"{label}.{key} must be finite and nonnegative")
+    if (record["hold_i_zone_rad"] <= record["hold_i_deadband_rad"] or
+            (record["hold_ki"] > 0 and (record["hold_i_limit_nm"] <= 0 or
+             record["hold_i_zone_rad"] > record["hold_error_limit_rad"]))):
+        raise ValueError(f"{label}: require deadband < I zone <= tracking limit and a positive I torque limit when Ki>0")
 
 
 def load_policy(path, tuning_path=DEFAULT_TUNING, *, robot=None, small_arm_free=False):
@@ -136,12 +146,18 @@ def prepare(args, model, calibration, configs, policy):
         record = policy["joint_tuning"][axis]
         if driver_damping and record["damping_kd"] > MIT_KD_MAX:
             raise ValueError(f"J{axis}: motor damping exceeds MIT Kd range")
-        for key in ("hold_kp", "hold_kd"):
-            if getattr(args, key) is not None:
+        for key in ("hold_kp", "hold_kd", "hold_ki", "hold_i_limit_nm"):
+            if getattr(args, key, None) is not None:
                 record[key] = getattr(args, key)
+        validate_integral(record, f"J{axis}")
+        if args.mode in POSITION_MODES and record["hold_i_limit_nm"] > policy["torque_cap_nm"][axis]-torque_step(configs[axis]):
+            raise ValueError(f"J{axis}: integral torque limit exceeds feedforward budget")
         if args.mode in POSITION_MODES and (record["hold_kp"] <= 0 or record["hold_kd"] <= 0):
             raise ValueError(f"J{axis}: {args.mode} requires hold_kp>0 and hold_kd>0; "
                              "set tuning or --hold-kp/--hold-kd before enabling")
+        if args.mode in POSITION_MODES and (record["hold_kp"] > MIT_KP_MAX or record["hold_kd"] > MIT_KD_MAX):
+            raise ValueError(f"J{axis}: native MIT LOCK requires 0<Kp<=500 and 0<Kd<=5; "
+                             "adjust hold_kp/hold_kd (no silent clipping)")
     if args.speed_limit is not None:
         if not policy["brake_stop_speed_rad_s"] < args.speed_limit <= 3.0:
             raise ValueError("--speed-limit must be above brake stop speed and <=3.0 rad/s")
@@ -161,7 +177,10 @@ def prepare(args, model, calibration, configs, policy):
         if (record["friction_coulomb_nm"] or record["friction_viscous"]) and (
                 record["friction_deadband_rad_s"] < 2*velocity_range/4095):
             raise ValueError(f"J{axis}: friction deadband must be >= one velocity encoding step")
-    if args.enable and 5 in args.axes and not args.small_arm_free:
+    # Teaching explicitly supports all six axes, as the firmware does. Tiny
+    # gravity on J5 may quantize to zero; replay has its own native position PD.
+    teaching = bool(getattr(args, "record", None) or getattr(args, "replay", None))
+    if args.enable and args.mode == "free" and 5 in args.axes and not args.small_arm_free and not teaching:
         peak = j5_peak_bound(model)*args.axis_scales[5]*policy["joint_tuning"][5]["gravity_gain"]
         step = torque_step(configs[5])
         if peak < step/2:
@@ -174,11 +193,14 @@ def prepare(args, model, calibration, configs, policy):
     print("OUTPUT REQUESTED: preflight first; no motors enabled yet" if args.enable else
           "PREVIEW ONLY: no enable, disable, mode write or MIT control")
     print("All J0..J5 read/computed; selected=" + ",".join(f"J{i}" for i in args.axes))
-    print(f"Mode={args.mode}; " + ("start at the current pose; software PD; friction assist OFF; "
-          "normal damping_kd replaced by hold_kd" if args.mode in POSITION_MODES else "free gravity and drag assist"))
+    replay = bool(getattr(args, "replay", None))
+    print("Mode=teach replay; native MIT position PD + gravity/friction FF; start from fresh current pose"
+          if replay else f"Mode={args.mode}; " + ("capture current pose once; native MIT position PD + gravity/I FF; "
+          "bounded host I trim; software P/D and friction assist OFF" if args.mode in POSITION_MODES else "free gravity and drag assist"))
     duration_text = f"{args.duration:g}s" if args.duration else "unlimited (Ctrl+C to stop)"
-    print(f"scale={args.scale:g} (global default) duration={duration_text} ramp={args.ramp:g}s")
-    print("MIT kp=0, motor-side kd; damping is estimated, excluded from feedforward; no homing"
+    print(f"scale={args.scale:g} (global default) duration={'from trajectory' if replay else duration_text} ramp={args.ramp:g}s")
+    print("Native position PD: torque_limit_nm caps FF only; total motor torque is not limited by this software cap"
+          if replay or args.mode in POSITION_MODES else "MIT kp=0, motor-side kd; damping is estimated, excluded from feedforward; no homing"
           if driver_damping else
           "MIT kp=kd=0 in normal mode; gravity+position+damping+friction share total torque cap; no homing")
     print(f"Tuning file: {args.tuning} (loaded once; restart after edits)")
@@ -190,7 +212,8 @@ def prepare(args, model, calibration, configs, policy):
               f"request Kd={args.brake_kd:g}, bounded by torque caps; no automatic compensation restart")
         print(f"Braking abort speed >= {policy['brake_abort_speed_rad_s']:g}rad/s; "
               "applied Kd accounts for this envelope")
-    print("Relative travel-from-start guard: OFF for all six axes")
+    print("Teaching: selected-axis soft limits and replay tracking checks active" if teaching else
+          "Relative travel-from-start guard: OFF for all six axes")
     print("Motor torque signs are virtual-work candidates; NOT physically verified.")
     for i in args.axes:
         record = policy["joint_tuning"][i]
@@ -202,6 +225,7 @@ def prepare(args, model, calibration, configs, policy):
               f"gravity_gain={record['gravity_gain']:g} "
               f"effective_gain={effective:g} damping_kd={record['damping_kd']:g} "
               f"hold_kp={record['hold_kp']:g} hold_kd={record['hold_kd']:g} "
+              f"hold_ki={record['hold_ki']:g} I_limit={record['hold_i_limit_nm']:g}N.m "
               f"hold_error_limit={record['hold_error_limit_rad']:g}rad "
               f"torque_direction={record['torque_direction']:+d} cap={policy['torque_cap_nm'][i]:.5f}N.m "
               f"friction_coulomb={record['friction_coulomb_nm']:g}N.m "
@@ -246,7 +270,7 @@ def friction_torque(velocity, record):
 
 
 def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_factor=1.0,
-              velocities=None, target_encoder=None):
+              velocities=None, target_encoder=None, lock_integral=None):
     # Per-axis scales affect gravity; damping, friction and lock gains are independent.
     velocities = [0.0]*6 if velocities is None else vector(velocities, 6)
     encoder = vector(encoder, 6)
@@ -263,27 +287,36 @@ def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_fa
         axis_scale = args.axis_scales[axis]
         effective_gain = axis_scale*record["gravity_gain"]
         gravity_nm = torques[axis]*signs[axis]*effective_gain*ramp_factor
-        # The original small arm uses the drive's local velocity loop in free mode.
-        # Other modes apply damping in software and leave MIT Kd at zero.
+        # LOCK sends native MIT PD. These position/damping estimates are for
+        # diagnostics only and must never be added to tau_ff a second time.
         error = target_encoder[axis]-encoder[axis] if position_control else 0.0
         if position_control and abs(error) > record["hold_error_limit_rad"]:
             raise StopTrial(f"J{axis}: {args.mode} tracking error exceeds hold_error_limit_rad")
         position_nm = record["hold_kp"]*error*ramp_factor if position_control else 0.0
         damping_gain = record["hold_kd"] if position_control else record["damping_kd"]
         driver_damping = not position_control and policy.get("free_damping") == "motor"
-        kd = damping_gain*ramp_factor if driver_damping else 0.0
-        kd, usable = motor_budget(configs[axis], policy, kd,
+        kp = record["hold_kp"]*ramp_factor if position_control else 0.0
+        kd = damping_gain*ramp_factor if driver_damping or position_control else 0.0
+        if position_control and (not 0 < record["hold_kp"] <= MIT_KP_MAX or
+                                 not 0 < record["hold_kd"] <= MIT_KD_MAX):
+            raise StopTrial("LOCK native MIT gain out of range")
+        budget_kd, usable = motor_budget(configs[axis], policy, kd if driver_damping else 0.0,
                                   free_velocity=velocities[axis] if args.small_arm_free else None)
+        if driver_damping:
+            kd = budget_kd
         damping_nm = -(kd if driver_damping else damping_gain*ramp_factor)*velocities[axis]
         # Velocity-following friction assist can encourage drift. Disable it
         # in lock mode instead of fighting it with another control term.
         friction_nm = 0.0 if position_control else friction_torque(velocities[axis], record)*ramp_factor
-        requested = gravity_nm+position_nm+(0.0 if driver_damping else damping_nm)+friction_nm
+        integral_nm, integral_frozen = 0.0, True
+        if position_control and lock_integral is not None:
+            integral_nm, integral_frozen = lock_integral.step(axis,error,record,gravity_nm,usable,ramp_factor)
+        requested = gravity_nm+integral_nm if position_control else gravity_nm+(0.0 if driver_damping else damping_nm)+friction_nm
         # The estimated cap applies at the sampled velocity, not between frames.
         command = max(-usable, min(usable, requested))
         if not all(math.isfinite(v) for v in
                    (torques[axis], axis_scale, effective_gain, gravity_nm, position_nm, damping_nm, friction_nm,
-                    requested, command)):
+                    requested, command, kp, kd, integral_nm)):
             raise StopTrial("nonfinite calculated torque")
         rows.append(dict(axis=axis, model_nm=torques[axis], candidate_nm=requested, kd=kd,
                          command_nm=command, limited=command != requested,
@@ -298,4 +331,10 @@ def calculate(model, calibration, configs, policy, args, signs, encoder, ramp_fa
                          torque_limit_nm=record["torque_limit_nm"],
                          candidate_sign=signs[axis], velocity_rad_s=velocities[axis],
                          below_half_step=abs(command) < torque_step(configs[axis])/2))
+        rows[-1].update(integral_nm=integral_nm, integral_frozen=integral_frozen,
+                         hold_ki=record["hold_ki"] if position_control else 0.0)
+        if position_control:
+            rows[-1].update(mit_pos=target_encoder[axis], mit_kp=kp,
+                            native_pd=True, total_est_nm=command+position_nm+damping_nm,
+                            hold_kp=kp, hold_kd=kd)
     return q, rows

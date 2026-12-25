@@ -6,21 +6,28 @@ from hardware.motor_manager import MotorManager
 from control.gravity_controller import StopTrial, Overspeed, brake_gain, calculate
 from control.telemetry import PreviewStats, print_rows
 from dynamics.urdf_gravity import encoder_to_q, vector
+from control.lock_integral import LockIntegral
 
 
 class Trial(MotorManager):
     def __init__(self, args, model, calibration, configs, policy, signs, ctrl, motors,
-                 writer=None, log_handle=None, teleop=None):
+                 writer=None, log_handle=None, teleop=None, gripper=None):
         self.args, self.model, self.calibration = args, model, calibration
         self.configs, self.policy, self.signs = configs, policy, signs
         self.ctrl, self.motors, self.writer = ctrl, motors, writer
         self.log_handle = log_handle
         self.teleop = teleop
+        self.gripper = gripper
         self.attempted, self.last_commands = [], {}
+        self.wrong_ids = [0]*6
+        self.last_wrong_sequence = [None]*6
+        self.last_wrong_id = [None]*6
         self.braking_latched = False
         self.run_started = None
         self.last_ramp_factor = 0.0
         self.target_encoder = None
+        self.lock_integral = LockIntegral()
+        self.lock_stopping = False
         preview = args.small_arm_free and not (args.enable or args.status or args.disable_only)
         self.preview_stats = PreviewStats(args.axes, configs) if preview else None
 
@@ -29,8 +36,21 @@ class Trial(MotorManager):
             if self.target_encoder is not None:
                 raise StopTrial("lock target may only be captured once per run")
             self.target_encoder = vector(sample["encoder_rad"], 6)
+            self.lock_integral.reset()
             print("LOCK TARGET (raw rad, captured before enable; no homing): " + " ".join(
                 f"J{i}={self.target_encoder[i]:+.6f}" for i in self.args.axes), flush=True)
+
+    def calculate_rows(self, sample, snapshots, factor):
+        if self.args.mode == "lock":
+            self.lock_integral.begin_cycle(time.monotonic(),sample["sequence"],
+                self.policy["max_loop_gap_s"],self.args.enable and not self.lock_stopping and not self.braking_latched)
+        return calculate(self.model, self.calibration, self.configs, self.policy,
+                         self.args, self.signs, sample["encoder_rad"], factor,
+                         velocities=[s.state.vel for s in snapshots], target_encoder=self.target_encoder,
+                         lock_integral=self.lock_integral if self.args.mode == "lock" else None)
+
+    def on_sample(self, elapsed, sample):
+        pass
 
     def run(self):
         sample = self.initial_pose()
@@ -55,14 +75,13 @@ class Trial(MotorManager):
             command_deadline = time.monotonic()+min(self.policy["max_loop_gap_s"],
                                                    self.args.stale_after-max(sample["ages_s"]))
             factor = min(1.0, elapsed/self.args.ramp) if self.args.enable else 1.0
-            q, rows = calculate(self.model, self.calibration, self.configs, self.policy,
-                                self.args, self.signs, sample["encoder_rad"], factor,
-                                velocities=[s.state.vel for s in snapshots], target_encoder=self.target_encoder)
+            q, rows = self.calculate_rows(sample, snapshots, factor)
             if self.args.enable:
                 self.send(rows, command_deadline)
                 self.last_ramp_factor = factor
             elif self.preview_stats:
                 self.preview_stats.observe(elapsed, sample, rows)
+            self.on_sample(elapsed, sample)
             if self.teleop is not None and factor >= 1.0:
                 self.teleop.update(sample)
             self.write_log(elapsed, "enabled" if self.args.enable else "preview", factor, sample, q, rows)
@@ -83,6 +102,10 @@ class Trial(MotorManager):
                  row["torque_limit_nm"], row["candidate_sign"], row["velocity_rad_s"], row["friction_nm"],
                  row["friction_coulomb_nm"], row["friction_viscous"], row["friction_deadband_rad_s"],
                  row["position_nm"], row["target_encoder_rad"], row["error_rad"], row["hold_kp"], row["hold_kd"])] +
+                [value for row in rows for value in (int(row.get("native_pd", False)), row.get("mit_pos", ""),
+                 row.get("mit_kp", 0.0), row.get("kd", 0.0), row.get("total_est_nm", ""))] +
+                [value for row in rows for value in (row.get("integral_nm", 0.0), row.get("hold_ki", 0.0),
+                 int(row.get("integral_frozen", True)))] +
                 ([feedback_torques[row["axis"]] for row in rows] if feedback_torques is not None else []))
 
     def brake(self):
@@ -93,6 +116,7 @@ class Trial(MotorManager):
         term vanishes: this is not a position hold or a guaranteed arrest.
         """
         self.braking_latched = True
+        self.lock_integral.reset()
         if set(self.attempted) != set(self.args.axes):
             raise StopTrial("cannot enter braking before all selected axes are armed")
         print("BRAKE LATCHED: gravity feedforward OFF; p=v=tau_ff=kp=0; D only", flush=True)
@@ -154,6 +178,21 @@ class Trial(MotorManager):
         raise StopTrial("D braking timeout; stopping trial, use external support/stop")
 
     def stop(self, normal):
+        self.lock_stopping = True  # Freeze learned I during the normal ramp down.
+        if self.gripper is not None:
+            self.gripper.begin_stop()
+        arm_ok = gripper_ok = False
+        try:
+            arm_ok = self._stop_arm(normal)
+        finally:
+            self.lock_integral.reset()
+            if self.gripper is not None:
+                gripper_ok = self.gripper.finish(self)
+            else:
+                gripper_ok = True
+        return arm_ok and gripper_ok
+
+    def _stop_arm(self, normal):
         """Healthy stop ramps; abnormal stop immediately attempts disable.
 
         No calls to unselected motors. No controls at all in preview mode.
@@ -161,7 +200,7 @@ class Trial(MotorManager):
         required and a motor-side communication watchdog is not assumed here.
         """
         errors, ramp_failed = [], False
-        if normal and self.attempted and not self.braking_latched:
+        if normal and (self.attempted or (self.gripper is not None and self.gripper.attempted)) and not self.braking_latched:
             initial_factor = self.last_ramp_factor
             start, last_tick = time.monotonic(), time.monotonic()
             try:
@@ -178,9 +217,9 @@ class Trial(MotorManager):
                     factor = initial_factor*max(0, 1-(time.monotonic()-start)/self.args.ramp)
                     command_deadline = time.monotonic()+min(self.policy["max_loop_gap_s"],
                                                            self.args.stale_after-max(sample["ages_s"]))
-                    q, rows = calculate(self.model, self.calibration, self.configs, self.policy,
-                                        self.args, self.signs, sample["encoder_rad"], factor,
-                                        velocities=[s.state.vel for s in snapshots], target_encoder=self.target_encoder)
+                    q, rows = self.calculate_rows(sample, snapshots, factor)
+                    if self.gripper is not None:
+                        self.gripper.shutdown_factor = factor
                     self.send(rows, command_deadline)
                     elapsed = time.monotonic()-(self.run_started if self.run_started is not None else start)
                     self.write_log(elapsed, "ramp_down", factor, sample, q, rows)
@@ -198,6 +237,11 @@ class Trial(MotorManager):
                 ramp_failed = True
                 print(f"Ramp stopped: {exc}; disabling selected axes immediately", file=sys.stderr)
         # Disable first on faults: sending another stale torque is unnecessary.
+        if self.gripper is not None:
+            try:
+                self.gripper.request_disable()
+            except BaseException as exc:
+                errors.append(f"J6 disable failed: {exc}")
         previous_sequences = {}
         for axis in reversed(self.attempted):
             try:
@@ -217,6 +261,7 @@ class Trial(MotorManager):
                     self.poll()
                     states = [self.motors[i].get_state_snapshot() for i in self.attempted]
                     if all(s is not None and s.feedback_sequence > previous_sequences[axis] and
+                           getattr(s.state, "arbitration_id", None) == self.configs[axis].feedback_id and
                            0 <= s.feedback_age_s <= self.args.stale_after and
                            s.state.status_code == 0 and s.state.fault_code == 0
                            for axis, s in zip(self.attempted, states)):

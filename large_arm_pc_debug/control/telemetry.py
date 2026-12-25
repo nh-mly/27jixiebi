@@ -6,14 +6,18 @@ from control.gravity_controller import torque_step
 def print_rows(q, rows, enabled, feedback_torques=None):
     print("q_deg=" + ",".join(f"{math.degrees(v):+.2f}" for v in q) + " | " + " | ".join(
         f"J{r['axis']} model={r['model_nm']:+.8f} candidate={r['candidate_nm']:+.8f} "
-        f"gravity={r['gravity_nm']:+.8f} damping={r['damping_nm']:+.8f} friction={r['friction_nm']:+.8f} " +
+        f"gravity={r['gravity_nm']:+.8f} {'damping_est' if r.get('native_pd') else 'damping'}={r['damping_nm']:+.8f} friction={r['friction_nm']:+.8f} " +
+        (f"motor_kp={r['mit_kp']:.4f} " if r.get("native_pd") else "") +
+        (f"integral={r.get('integral_nm',0.0):+.5f}N.m " if r.get("native_pd") else "") +
         (f"motor_kd={r['kd']:.4f} " if r.get("kd") else "") +
         (f"target={r['target_encoder_rad']:+.5f}rad error={r['error_rad']:+.5f}rad "
-        f"position={r['position_nm']:+.8f} " if r['target_encoder_rad'] != "" else "") +
-        f"{'send_arg' if enabled else 'would_send'}={r['command_nm']:+.8f}N.m" +
+        f"{'position_est' if r.get('native_pd') else 'position'}={r['position_nm']:+.8f} " if r['target_encoder_rad'] != "" else "") +
+        f"{'tau_ff' if r.get('native_pd') else 'send_arg' if enabled else 'would_send'}={r['command_nm']:+.8f}N.m" +
+        (f" total_est={r['total_est_nm']:+.5f}N.m" if r.get("native_pd") else "") +
         (f" feedback_torque={feedback_torques[r['axis']]:+.5f}N.m"
          if feedback_torques is not None else "") +
-        (" LIMIT" if r["limited"] else "") + (" BELOW_HALF_STEP" if r["below_half_step"] else "")
+        (" FF_LIMIT" if r["limited"] and r.get("native_pd") else " LIMIT" if r["limited"] else "") +
+        (" FF_BELOW_HALF_STEP" if r["below_half_step"] and r.get("native_pd") else " BELOW_HALF_STEP" if r["below_half_step"] else "")
         for r in rows), flush=True)
 
 
@@ -28,6 +32,8 @@ def open_log(path, axes, *, show_torque=False):
                 "candidate_sign", "velocity_rad_s", "friction_nm", "friction_coulomb_nm",
                 "friction_viscous", "friction_deadband_rad_s", "position_nm", "target_encoder_rad",
                 "error_rad", "hold_kp", "hold_kd")])
+    header.extend(f"j{i}_{key}" for i in axes for key in ("native_pd", "mit_pos_rad", "mit_kp", "mit_kd", "total_est_nm"))
+    header.extend(f"j{i}_{key}" for i in axes for key in ("integral_nm", "hold_ki", "integral_frozen"))
     if show_torque:
         header.extend(f"j{i}_feedback_torque_nm" for i in axes)
     path.parent.mkdir(parents=True, exist_ok=True)

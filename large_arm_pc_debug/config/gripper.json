@@ -1,0 +1,12 @@
+{
+  "schema_version": 1,
+  "source": "large_arm/application/manipulator/manipulator_config.h and gripper_control.c",
+  "min_rad": -12.5,
+  "max_rad": 12.5,
+  "kp": 5.0,
+  "kd": 0.2,
+  "speed_rad_s": 5.0,
+  "open_stop_nm": 0.3,
+  "close_stop_nm": 0.6,
+  "command_timeout_ms": 150
+}

@@ -1,5 +1,6 @@
 """Single owner of all six CAN handles during a control session."""
 import time
+from types import SimpleNamespace
 from hardware.feedback import coherent_sample
 from hardware.motor_reader import verify_limits
 from control.gravity_controller import StopTrial, Overspeed, POSITION_MODES
@@ -20,17 +21,73 @@ def enabled_joints(sample):
 
 
 class MotorManager:
-    def sample(self):
+    def arm_snapshots(self):
+        # The native SDK exposes only its latest decoded snapshot. Never use
+        # a mismatched frame or refresh the age of a previous good sample.
+        start = time.perf_counter()
         snapshots = [m.get_state_snapshot() for m in self.motors]
+        pending = {}
+        for i, s in enumerate(snapshots):
+            if s is not None and getattr(s.state, "arbitration_id", None) != self.configs[i].feedback_id:
+                pending[i] = s.feedback_sequence
+        if not pending:
+            return snapshots
+
+        deadline = start + 0.005
+        stamps = [start]*len(snapshots)
+        for i in pending:
+            self.note_wrong_id(i, snapshots[i])
+            self.motors[i].request_feedback()
+        for _ in range(64):
+            if time.perf_counter() >= deadline:
+                break
+            self.ctrl.poll_feedback_once()
+            for i, seq in list(pending.items()):
+                stamp = time.perf_counter()
+                s = self.motors[i].get_state_snapshot()
+                if s is None or s.feedback_sequence <= seq:
+                    continue
+                if getattr(s.state, "arbitration_id", None) != self.configs[i].feedback_id:
+                    self.note_wrong_id(i, s)
+                    pending[i] = s.feedback_sequence
+                    continue
+                snapshots[i], stamps[i] = s, stamp
+                del pending[i]
+            if not pending:
+                break
+            time.sleep(0.0001)
+        end = time.perf_counter()
+        if pending or end > deadline:
+            raise StopTrial("CAN feedback ID retry timeout (5 ms)")
+        # Retain the other joints' original samples (including any faults).
+        return [SimpleNamespace(state=s.state, feedback_sequence=s.feedback_sequence,
+                                feedback_age_s=s.feedback_age_s + (end-stamp)
+                                if s.feedback_age_s >= 0 else s.feedback_age_s)
+                if s is not None else None for s, stamp in zip(snapshots, stamps)]
+
+    def note_wrong_id(self, axis, snapshot):
+        if self.last_wrong_sequence[axis] == snapshot.feedback_sequence:
+            return
+        self.last_wrong_sequence[axis] = snapshot.feedback_sequence
+        self.wrong_ids[axis] += 1
+        fid = getattr(snapshot.state, "arbitration_id", None)
+        self.last_wrong_id[axis] = "missing" if fid is None else hex(fid)
+
+    def sample(self):
+        snapshots = self.arm_snapshots()
         sample, reason = coherent_sample(snapshots, self.configs, self.args)
         if sample is None:
             raise StopTrial(reason)
+        if self.gripper is not None:
+            self.gripper.snapshot(self)
         if self.args.show_torque:
             # Same validated feedback used for the angle and velocity, before sending this tick.
             sample["feedback_torques"] = [snapshot.state.torq for snapshot in snapshots]
         return sample, snapshots
 
     def guard(self, sample, snapshots, phase, expected_enabled=(), *, allow_brake=False, braking=False):
+        if self.gripper is not None:
+            self.gripper.guard(self)
         enabled = set(expected_enabled)
         if self.args.enable and phase == "preflight" and any(sample["status"]):
             raise StopTrial(f"启动前已使能 {enabled_joints(sample)}。本次未接管或失能。"
@@ -69,12 +126,13 @@ class MotorManager:
             raise Overspeed("overspeed: " + ",".join(f"J{i}" for i in overspeed))
 
     def poll(self):
-        for motor in self.motors:
+        motors = self.motors + ([self.gripper.motor] if self.gripper is not None else [])
+        for motor in motors:
             motor.request_feedback()
         # A backend poll may consume only one received frame. Service more
         # than the six queries plus selected MIT replies, rather than letting
         # old frames accumulate while their host-side cache age looks fresh.
-        for _ in range(2*len(self.motors)):
+        for _ in range(2*len(motors)):
             self.ctrl.poll_feedback_once()
 
     def fresh_status(self, previous=None, *, require_disabled=False):
@@ -144,10 +202,16 @@ class MotorManager:
             if deadline is not None and time.monotonic() >= deadline:
                 raise StopTrial("command deadline expired; refusing stale torque")
             axis = row["axis"]
-            self.motors[axis].send_mit(0.0, 0.0, 0.0, row.get("kd", 0.0), row["command_nm"])
+            self.motors[axis].send_mit(row.get("mit_pos", 0.0), 0.0, row.get("mit_kp", 0.0),
+                                       row.get("kd", 0.0), row["command_nm"])
             self.last_commands[axis] = row["command_nm"]
+        if self.gripper is not None:
+            self.gripper.send(self,deadline)
 
     def arm(self):
+        if self.gripper is not None:
+            if self.gripper.motor.get_register_u32(10,500) != 1:
+                raise StopTrial("J6: requires preconfigured MIT=1; no mode write performed")
         # Read mode only; never ensure_mode(), because that can write CTRL_MODE.
         for axis in self.args.axes:
             motor = self.motors[axis]
@@ -180,3 +244,5 @@ class MotorManager:
                 time.sleep(1/self.args.hz)
             else:
                 raise StopTrial(f"J{axis}: enable not acknowledged")
+        if self.gripper is not None:
+            self.gripper.arm(self)

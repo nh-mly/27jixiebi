@@ -36,7 +36,7 @@ static Motor motors[6], *s_motors[6];
 static float s_target[6];
 static uint8_t s_filters_ready=1, g_safety_latched, s_safety_grace, s_command_active;
 static uint8_t s_auto_zero_active, s_payload_switch_hold;
-static uint8_t s_u7_active;
+static uint8_t s_u7_active, s_teach_owns;
 static uint32_t s_u7_axis_mask, s_payload_resume_mask, s_last_cmd_tick;
 static uint32_t s_payload_debug_rx_ms, s_payload_switch_rx_ms, now;
 static uint8_t pending, operation, profile, axis, sign=1, magic=0xB2;

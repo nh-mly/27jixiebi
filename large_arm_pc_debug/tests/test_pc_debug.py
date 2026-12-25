@@ -137,7 +137,10 @@ class DirectPCTests(unittest.TestCase):
         code, ctrl, _ = self.invoke(["--enable", "--mode", "lock", "--duration", ".3", "--ramp", ".1", "j1"])
         self.assertEqual(code, 0)
         self.assertEqual(ctrl.ever_enabled, {1})
-        self.assertTrue(all(e[2:6] == (0.0, 0.0, 0.0, 0.0) for e in ctrl.events if e[0] == "mit"))
+        commands = [e for e in ctrl.events if e[0] == "mit"]
+        self.assertTrue(all(e[2:4] == (0.0, 0.0) for e in commands))
+        self.assertTrue(any(e[4] > 0 and e[5] > 0 for e in commands))
+        self.assertEqual(commands[-1][4:6], (0.0, 0.0))
 
     def test_low_resolution_j5_is_not_forced_to_output(self):
         code, ctrl, output = self.invoke(["--enable", "j5"])
